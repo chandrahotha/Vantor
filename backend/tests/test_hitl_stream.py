@@ -116,7 +116,7 @@ def test_hitl_rejects_unbounded_resource(client):
     assert ok.status_code == 200, ok.text
     assert ok.json()["data"]["result"]["resource"] == "ai:" + "r" * 61
     # no truncated/overflowing row was left behind by the rejected attempts
-    assert c.get("/api/v1/audit-events?action=AI_APPROVAL_DECIDED", headers=h).status_code == 200
+    assert c.get("/api/v1/audit-events?action=AI_APPROVAL_DECIDED", headers=_h(pem, roles=("Auditor",))).status_code == 200
 
 
 def test_stream_framing_disabled(client):
@@ -136,7 +136,7 @@ def test_stream_framing_disabled(client):
     assert '"streamed": false' in r.text or '"streamed":false' in r.text
     # And the refusal is audited: an unpinned session is rejected by the
     # audit_events RLS policy on Postgres, which used to drop the write silently.
-    feed = c.get("/api/v1/audit-events?action=AI_REFUSED", headers=_h(pem)).json()["data"]
+    feed = c.get("/api/v1/audit-events?action=AI_REFUSED", headers=_h(pem, roles=("Auditor",))).json()["data"]
     assert any(e["action"] == "AI_REFUSED" for e in feed), feed
 
 

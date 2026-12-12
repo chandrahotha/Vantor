@@ -47,6 +47,15 @@ ADMIN_USER = os.environ.get("KEYCLOAK_ADMIN", "admin")
 ADMIN_PASSWORD = os.environ.get("KEYCLOAK_ADMIN_PASSWORD", "")
 SERVICE_CLIENT_ID = os.environ.get("SERVICE_CLIENT_ID", "vantor-service")
 SERVICE_CLIENT_SECRET = os.environ.get("SERVICE_CLIENT_SECRET", "")
+#: Password for the realm's bootstrap human, supplied at deploy time.
+#:
+#: The realm file used to carry `admin`/`admin` in a committed credential, and
+#: this script re-asserted it on every start. A published Super Admin password is
+#: the whole identity story lost at once, so the template carries no credential
+#: and this value is expected from the environment instead. Empty means the
+#: bootstrap user cannot password-sign-in (an IdP-first deployment can leave it
+#: unset); Compose sets it because the local stack signs in through it.
+BOOTSTRAP_PASSWORD = os.environ.get("BOOTSTRAP_USER_PASSWORD", "")
 #: The tenant the worker's service identity acts on (B-18: one worker, one
 #: tenant). Stamped onto the service-account user, where the `tenant_id` claim
 #: mapper reads it from — the API refuses a token that carries no tenant.
@@ -268,12 +277,26 @@ class Admin:
         want_redirects = [f"{origin}/*" for origin in WEB_ORIGINS]
         have_redirects = list(found.get("redirectUris") or [])
         have_origins = list(found.get("webOrigins") or [])
-        if set(have_redirects) == set(want_redirects) and set(have_origins) == set(WEB_ORIGINS):
+        # Sign-out sends the browser back to the app origin, and Keycloak
+        # refuses a post-logout URI the client has not registered. `WEB_ORIGINS`
+        # fixed the login redirect but left this on localhost, so a real-domain
+        # deployment could sign in and then not come back from sign-out.
+        want_logout = " ".join(f"{origin}/*" for origin in WEB_ORIGINS)
+        attributes = dict(found.get("attributes") or {})
+        if (
+            set(have_redirects) == set(want_redirects)
+            and set(have_origins) == set(WEB_ORIGINS)
+            and attributes.get("post.logout.redirect.uris") == want_logout
+            and found.get("rootUrl") == WEB_ORIGINS[0]
+        ):
             print(f"    * {WEB_CLIENT_ID} already redirects to {', '.join(WEB_ORIGINS)}")
             return
 
         found["redirectUris"] = want_redirects
         found["webOrigins"] = list(WEB_ORIGINS)
+        found["rootUrl"] = WEB_ORIGINS[0]
+        attributes["post.logout.redirect.uris"] = want_logout
+        found["attributes"] = attributes
         # A public SPA client that never completes a login is worse than one
         # whose redirect list is being reconciled on every start.
         found["standardFlowEnabled"] = True
@@ -296,12 +319,37 @@ class Admin:
         wanted = {r["id"]: r for r in realm_roles if r["name"] in SERVICE_ACCOUNT_ROLES}
         if not wanted:
             raise SystemExit("no realm roles to grant; roles missing from the realm")
-        self._request(
-            "POST",
-            f"/admin/realms/{REALM}/users/{user_id}/role-mappings/realm",
-            list(wanted.values()),
-        )
+        self.reconcile_realm_roles(user_id, wanted)
         print(f"    * service account holds {', '.join(SERVICE_ACCOUNT_ROLES)}")
+
+    def reconcile_realm_roles(self, user_id: str, wanted: dict[str, dict]) -> None:
+        """Make the user's realm roles exactly `wanted`.
+
+        Granting alone is not least privilege: a deployment upgraded from a
+        version where the worker held administrative roles kept them forever,
+        because nothing ever removed a mapping. The credential in the
+        environment would still buy a fully administrative token.
+        """
+        status, current = self._request(
+            "GET", f"/admin/realms/{REALM}/users/{user_id}/role-mappings/realm"
+        )
+        if status != 200:
+            raise SystemExit(f"could not read realm role mappings ({status})")
+        held = {r["id"]: r for r in (current or [])}
+        stale = [r for rid, r in held.items() if rid not in wanted]
+        missing = [r for rid, r in wanted.items() if rid not in held]
+        if stale:
+            self._request(
+                "DELETE",
+                f"/admin/realms/{REALM}/users/{user_id}/role-mappings/realm",
+                stale,
+            )
+        if missing:
+            self._request(
+                "POST",
+                f"/admin/realms/{REALM}/users/{user_id}/role-mappings/realm",
+                missing,
+            )
 
     def ensure_service_account_tenant(self) -> None:
         """Stamp the worker's tenant onto its service-account user.
@@ -358,6 +406,12 @@ class Admin:
             }
             for c in spec.get("credentials", [])
         ]
+        if BOOTSTRAP_PASSWORD:
+            # Temporary: the first sign-in must choose a new password, so the
+            # deployment-time secret is not the long-lived credential.
+            credentials = [
+                {"type": "password", "value": BOOTSTRAP_PASSWORD, "temporary": True}
+            ]
         if existing is None:
             payload = {
                 "username": username,
@@ -392,7 +446,11 @@ class Admin:
             self._request(
                 "PUT",
                 f"/admin/realms/{REALM}/users/{existing['id']}/reset-password",
-                {"type": "password", "value": credentials[0]["value"], "temporary": False},
+                {
+                    "type": "password",
+                    "value": credentials[0]["value"],
+                    "temporary": credentials[0].get("temporary", False),
+                },
             )
             print(f"    * password for {username} tracks the configuration")
         return existing["id"]
@@ -401,10 +459,8 @@ class Admin:
         status, realm_roles = self._request("GET", f"/admin/realms/{REALM}/roles")
         if status != 200:
             raise SystemExit(f"could not list roles ({status})")
-        wanted = [r for r in realm_roles if r["name"] in set(role_names)]
-        self._request(
-            "POST", f"/admin/realms/{REALM}/users/{user_id}/role-mappings/realm", wanted
-        )
+        wanted = {r["id"]: r for r in realm_roles if r["name"] in set(role_names)}
+        self.reconcile_realm_roles(user_id, wanted)
         print(f"    * {len(wanted)} realm roles granted")
 
 

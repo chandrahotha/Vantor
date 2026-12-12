@@ -70,6 +70,7 @@ def _h(pem: bytes, sub="u1", tenant="acme", roles=("Buyer", "Procurement Manager
 def test_procurement_day_end_to_end(client):
     c, pem = client
     buyer = _h(pem, "buyer1")
+    auditor = _h(pem, "auditor1", roles=("Auditor",))
     mgr = _h(pem, "mgr1")
     # VNT-025/026: certification verification and the qualification decision are
     # the compliance side's calls, not the buyer's or the procurement manager's.
@@ -152,7 +153,7 @@ def test_procurement_day_end_to_end(client):
     assert "AWARD_DECIDED" in kinds
 
     # 7. Audit chain verifies — no tamper
-    v = c.get("/api/v1/audit-events/verify", headers=buyer).json()["data"]
+    v = c.get("/api/v1/audit-events/verify", headers=auditor).json()["data"]
     assert v["valid"] is True
 
     # 8. Tenant isolation: another namespace sees none of it

@@ -487,7 +487,7 @@ function SignInCard({ onSignedIn }: { onSignedIn?: () => void }) {
       if (oidcOnly) {
         // Navigates away; busy stays true so the button cannot be pressed twice
         // while the browser is mid-redirect.
-        await startOidcSignIn(config!, "/");
+        await startOidcSignIn(config!, window.location.pathname + window.location.search);
         return;
       }
       await signIn(persona || undefined);
