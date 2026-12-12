@@ -123,20 +123,26 @@ def check_budget(db: Session, *, tenant_id: str, category_id: str, this_total: i
         return {"checked": False}
     start = datetime(int(period[:4]), int(period[5:7]), 1, tzinfo=timezone.utc)
     end = datetime(start.year + (start.month == 12), start.month % 12 + 1, 1, tzinfo=timezone.utc)
+    # `closed` still counts: closing a PO does not un-spend it. Only `cancelled`
+    # is excluded, because cancelling is the deliberate release of the
+    # reservation.
     po_ids = [p.id for p in db.execute(select(PurchaseOrder).where(
         PurchaseOrder.tenant_id == tenant_id, PurchaseOrder.category_id == category_id,
-        PurchaseOrder.status.in_(["approved", "sent", "received", "invoiced"]))).scalars()]
+        PurchaseOrder.status.in_(["approved", "sent", "received", "invoiced", "closed"]))).scalars()]
     committed = 0
     if po_ids:
         from ..models.spend import SpendTransaction
 
         # The ledger row is written at send time, so its own created_at is the
-        # commitment timestamp.
+        # commitment timestamp. The sum is deliberately *not* filtered by
+        # currency: a Budget has no currency column, so filtering made each
+        # currency look like it had the whole ceiling to itself. Comparing
+        # denominations in one total is imperfect, but it fails toward refusing
+        # spend rather than allowing the ceiling twice.
         committed = db.execute(select(func.coalesce(func.sum(SpendTransaction.amount_minor), 0)).where(
             SpendTransaction.tenant_id == tenant_id, SpendTransaction.kind == "commitment",
             SpendTransaction.po_id.in_(po_ids),
-            SpendTransaction.created_at >= start, SpendTransaction.created_at < end,
-            *([SpendTransaction.currency == currency] if currency else []))).scalar() or 0
+            SpendTransaction.created_at >= start, SpendTransaction.created_at < end)).scalar() or 0
     if committed + this_total > b.ceiling_minor:
         raise HTTPException(status_code=422, detail={"code": "BUDGET_EXCEEDED",
             "message": f"Budget exceeded: committed {committed} + this {this_total} > ceiling {b.ceiling_minor} for {period}",

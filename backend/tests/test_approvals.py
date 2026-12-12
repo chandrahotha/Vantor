@@ -329,7 +329,7 @@ def test_quote_and_invoice_lines_must_belong_to_their_parent(client):
     assert wrong_ccy.json()["error"]["code"] == "QUOTE_CURRENCY_MISMATCH"
 
     ok = c.post(f"/api/v1/rfqs/{rfq}/quotes", json={"supplier_id": sup, "currency": "USD",
-                "lines": [{"rfq_line_id": line_id, "quantity": 1, "unit_price_minor": 100}]}, headers=h)
+                "lines": [{"rfq_line_id": line_id, "quantity": 10, "unit_price_minor": 100}]}, headers=h)
     assert ok.status_code == 201
 
     # invoice line must reference a line of *this* PO

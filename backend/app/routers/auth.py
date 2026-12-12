@@ -120,7 +120,8 @@ def auth_config(request: Request) -> dict:
     """
     settings = get_settings()
     oidc = settings.auth_mode.strip().lower() in {"oidc", "both"}
-    issuer = settings.oidc_issuer.rstrip("/")
+    # The browser, not this process, follows these URLs.
+    issuer = (settings.oidc_public_issuer or settings.oidc_issuer).rstrip("/")
     return envelope(
         {
             "local": localauth.enabled(),

@@ -66,11 +66,19 @@ def ready(request: Request) -> JSONResponse:
         db = probe_session()
         try:
             db.execute(text("SELECT 1"))
-            try:
-                head = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
-                checks["database"] = f"up (migrations@{head})" if head else "down: unmigrated (no alembic_version)"
-            except Exception:
-                checks["database"] = "down: unmigrated"
+            # Only PostgreSQL deployments are migrated with Alembic. The
+            # single-container SQLite install creates its schema at startup, so
+            # requiring an `alembic_version` row there reported a healthy
+            # database as permanently unready.
+            dialect = db.bind.dialect.name if db.bind is not None else ""
+            if dialect != "postgresql":
+                checks["database"] = f"up ({dialect or 'unknown'})"
+            else:
+                try:
+                    head = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
+                    checks["database"] = f"up (migrations@{head})" if head else "down: unmigrated (no alembic_version)"
+                except Exception:
+                    checks["database"] = "down: unmigrated"
         finally:
             db.close()
     except Exception as exc:  # noqa: BLE001 — surface as check, not traceback

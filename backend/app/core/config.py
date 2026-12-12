@@ -110,6 +110,12 @@ class Settings(BaseSettings):
     # `tests/test_config.py::test_default_oidc_issuer_matches_env_example` pins this
     # to .env.example so the two cannot drift.
     oidc_issuer: str = Field(default="http://localhost:8080/realms/vantor", alias="OIDC_ISSUER")
+    # The issuer as the *browser* must reach it. `OIDC_ISSUER` is the address
+    # this process uses to fetch JWKS, which in Compose is the in-network
+    # `http://keycloak:8080`; a browser cannot resolve that name, so the
+    # sign-in redirect and token exchange would fail even though the API
+    # verifies tokens happily. Empty means one address serves both callers.
+    oidc_public_issuer: str = Field(default="", alias="OIDC_PUBLIC_ISSUER")
     jwt_audience: str = Field(default="vantor-web", alias="JWT_AUDIENCE")
 
     # ---- Local (passwordless) sign-in ------------------------------------

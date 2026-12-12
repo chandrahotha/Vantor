@@ -192,3 +192,49 @@ def test_tiers_and_match_service():
     with _pt.raises(PurchaseError):
         three_way_match(db, tenant_id="t", po_id="po1", invoice_id="i2")
     db.close()
+
+
+def test_cancel_po_from_draft_and_close_guard(client):
+    """Regression: the cancel/close guards compared a status against its own
+    successors, so every cancel and close returned 422."""
+    c, pem = client
+    h = _h(pem)
+    s = c.post("/api/v1/suppliers", json={"code": "SUP-C", "name": "Cancel Co"},
+               headers=h).json()["data"]["id"]
+    po = c.post("/api/v1/purchase-orders", json={
+        "code": "PO-C", "supplier_id": s, "currency": "INR",
+        "lines": [{"description": "Widget", "quantity": 1, "unit_price_minor": 100}]},
+        headers=h).json()["data"]["id"]
+    # A draft PO is not closable: only an invoiced one is.
+    r = c.post(f"/api/v1/purchase-orders/{po}/close", json={"reason": "nothing to close"}, headers=h)
+    assert r.status_code == 422
+    # Cancelling a draft PO is legal and releases it.
+    r = c.post(f"/api/v1/purchase-orders/{po}/cancel", json={"reason": "duplicate request"}, headers=h)
+    assert r.status_code == 200
+    assert r.json()["data"]["status"] == "cancelled"
+
+
+def test_duplicate_invoice_lines_cannot_double_bill():
+    """Regression: two lines on one invoice for the same PO line were counted
+    separately against the received quantity."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models.registry import Base
+    from app.models.purchase import Invoice, InvoiceLine, PurchaseOrder, PurchaseOrderLine, Receipt, ReceiptLine
+    from app.services.purchase import PurchaseError, three_way_match
+    import pytest as _pt
+
+    e = create_engine("sqlite://")
+    Base.metadata.create_all(e)
+    db = Session(e)
+    db.add(PurchaseOrder(id="po1", tenant_id="t", created_by="u", updated_by="u", code="PO1", supplier_id="s", status="sent", currency="INR", total_minor=80000))
+    db.add(PurchaseOrderLine(id="pl1", tenant_id="t", created_by="u", updated_by="u", po_id="po1", line_no=1, description="Bolt", quantity=100, unit_price_minor=500, line_total_minor=50000))
+    db.add(Receipt(id="r1", tenant_id="t", created_by="u", updated_by="u", po_id="po1"))
+    db.add(ReceiptLine(id="rl1", tenant_id="t", created_by="u", updated_by="u", receipt_id="r1", po_line_id="pl1", quantity=100))
+    db.add(Invoice(id="i1", tenant_id="t", created_by="u", updated_by="u", code="INV1", po_id="po1", supplier_id="s", status="received", currency="INR", total_minor=60000))
+    db.add(InvoiceLine(id="il1", tenant_id="t", created_by="u", updated_by="u", invoice_id="i1", po_line_id="pl1", quantity=60, unit_price_minor=500, line_total_minor=30000))
+    db.add(InvoiceLine(id="il2", tenant_id="t", created_by="u", updated_by="u", invoice_id="i1", po_line_id="pl1", quantity=60, unit_price_minor=500, line_total_minor=30000))
+    db.flush()
+    with _pt.raises(PurchaseError):
+        three_way_match(db, tenant_id="t", po_id="po1", invoice_id="i1")
+    db.close()

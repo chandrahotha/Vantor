@@ -490,11 +490,22 @@ class VerifySignIn(BaseModel):
     payload: dict = Field(default_factory=dict)
 
 
+def _callback_db() -> Generator[Session, None, None]:
+    """Unpinned session for the provider callback.
+
+    Using `get_db` directly with `Depends` exposes its `tenant_id` argument as a
+    query parameter, which would let an unauthenticated caller choose the RLS
+    pin. The tenant is discovered from the signed envelope instead
+    (`esign.resolve_envelope_tenant`).
+    """
+    yield from get_db()
+
+
 @router.post("/contracts/signatures/provider-callback", status_code=200)
 async def provider_signature_callback(
     request: Request,
     provider: str = Query(..., min_length=1, max_length=64),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_callback_db),
 ) -> dict:
     """An e-sign provider's answer, authenticated by HMAC.
 
@@ -535,6 +546,10 @@ async def provider_signature_callback(
             signature=request.headers.get("X-ESign-Signature", ""),
         )
         payload = esign.parse_body(raw)
+        # Discover and pin the envelope's tenant before the locked lookup.
+        # Without it the lookup runs unpinned, which on the mandated Postgres
+        # RLS posture matches nothing, so every valid callback was refused.
+        esign.resolve_envelope_tenant(db, provider=provider, envelope_id=str(payload.get("envelope_id") or ""))
         sig, before = esign.apply_callback(
             db,
             provider=provider,

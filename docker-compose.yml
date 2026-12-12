@@ -285,6 +285,10 @@ services:
       # service is what lets the same file serve both without the run mode
       # changing a single value by accident.
       OIDC_ISSUER: http://keycloak:8080/realms/vantor
+      # ...but the browser cannot resolve `keycloak`. This is the address the
+      # sign-in redirect and the token exchange use; Keycloak is published on
+      # the host's loopback port, so localhost is the public name here.
+      OIDC_PUBLIC_ISSUER: http://localhost:8080/realms/vantor
       # VNT-009: documents were written into the container's own filesystem, so
       # every uploaded file died with the container while the API answered 201 and
       # audited the success. The volume is on the backend, because the backend is
@@ -327,6 +331,9 @@ services:
       # resolve to the frontend itself, not to the API.
       NEXT_PUBLIC_API_URL: ""
       INTERNAL_API_URL: http://backend:8000
+      # Read by next.config.mjs to put the identity provider's origin in
+      # `connect-src`; without it the browser blocks the OIDC token exchange.
+      OIDC_PUBLIC_ISSUER: http://localhost:8080/realms/vantor
     ports: ["3000:3000"]
     depends_on:
       backend:

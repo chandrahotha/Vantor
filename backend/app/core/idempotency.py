@@ -312,6 +312,12 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
         if not tenant_id:
             return await call_next(request)
         path = request.url.path
+        # Multipart uploads are streamed through the document ingest with their
+        # own size cap; buffering the whole body here to fingerprint it would
+        # bypass that cap. Such requests stay non-idempotent rather than
+        # unbounded.
+        if request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+            return await call_next(request)
         # Read + restore the body so downstream still sees it (BaseHTTPMiddleware consumes the stream).
         try:
             raw_body = await request.body()
@@ -341,7 +347,15 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             resp.headers["Idempotent-Replayed"] = "false"
             return resp
 
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except BaseException:
+            # An exception never returns a response, so the release paths below
+            # would never run and a retry with the same key would see
+            # 409 IDEMPOTENCY_IN_FLIGHT until the stale claim expires.
+            if verdict == "proceed":
+                await run_in_threadpool(_release, tenant_id, fingerprint, request.method, path)
+            raise
         if verdict == "unavailable":
             # The module docstring has claimed for a long time that a degraded
             # store says so in `Idempotency-Bypass`. It never did: no code set
