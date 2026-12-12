@@ -19,6 +19,17 @@ from ..services.audit import verify_chain
 
 router = APIRouter(tags=["audit"])
 
+# The audit trail records who did what, including rejection reasons and
+# resource ids across every module. Reading it used to need only a tenant
+# session, which made the Auditor role grant nothing and exposed the trail to
+# every member. Same set the operations metrics endpoint enforces.
+AUDIT_READ_ROLES = {"Super Admin", "Organization Admin", "Auditor"}
+
+
+def _require_read(actor: Actor) -> None:
+    if not set(actor.roles or ()) & AUDIT_READ_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient role to read audit events")
+
 
 def db_for_actor(actor: Actor = Depends(get_actor)) -> Generator[Session, None, None]:
     yield from get_db(actor.tenant_id)
@@ -34,6 +45,7 @@ def list_events(
     action: str = Query(default=""),
     resource: str = Query(default=""),
 ) -> dict:
+    _require_read(actor)
     stmt = select(AuditEvent).where(AuditEvent.tenant_id == actor.tenant_id)
     if action:
         stmt = stmt.where(AuditEvent.action == action)
@@ -72,6 +84,7 @@ def list_events(
 
 @router.get("/audit-events/verify")
 def verify(request: Request, actor: Actor = Depends(get_actor), db: Session = Depends(db_for_actor)) -> dict:
+    _require_read(actor)
     ok, message, truncated = verify_chain(db, tenant_id=actor.tenant_id)
     rid = getattr(request.state, "request_id", "")
     return envelope({"valid": ok and not truncated, "message": message, "truncated": truncated}, None, rid)

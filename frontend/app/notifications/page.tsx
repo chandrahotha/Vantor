@@ -66,7 +66,7 @@ export default function Notifications() {
     {
       key: "title", header: "Title", render: (n) => (
         <>
-          {n.link ? (
+          {n.link && /^\/(?!\/)/.test(n.link) && !n.link.includes("\\") ? (
             <Link href={n.link} onClick={() => { if (!n.read) mark(n.id); }}>{n.title}</Link>
           ) : n.title}
           {n.body ? <div style={{ color: "var(--muted)", fontSize: 12 }}>{n.body}</div> : null}

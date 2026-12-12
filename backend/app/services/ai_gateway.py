@@ -558,6 +558,20 @@ def _gemini_body(prompt: str, voice: str) -> dict:
             "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
 
 
+def _provider_failure(prefix: str, exc: Exception) -> str:
+    """A safe, useful message for a provider failure.
+
+    `str(httpx.HTTPStatusError)` embeds the request URL. Gemini is the one
+    provider whose key travels in the query string, so interpolating the raw
+    exception put the deployment's (or a BYOK user's) key into the API error
+    envelope and the audit trail. Only the status code and exception type are
+    reported; the URL never is.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{prefix}: HTTP {exc.response.status_code}"
+    return f"{prefix}: {type(exc).__name__}"
+
+
 def _gemini_chat(t: Target, prompt: str, voice: str) -> str:
     url = f"{t.base_url.rstrip('/')}/models/{t.model}:generateContent"
     try:
@@ -566,7 +580,7 @@ def _gemini_chat(t: Target, prompt: str, voice: str) -> str:
         parts = ((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
         return "".join(str(p.get("text", "")) for p in parts)
     except (httpx.HTTPError, IndexError, TypeError, AttributeError) as exc:
-        raise AIGatewayError(t.provider, f"generateContent failed: {type(exc).__name__}: {exc}") from exc
+        raise AIGatewayError(t.provider, _provider_failure("generateContent failed", exc)) from exc
 
 
 def _gemini_stream(t: Target, prompt: str, voice: str) -> Iterator[str]:
@@ -587,4 +601,4 @@ def _gemini_stream(t: Target, prompt: str, voice: str) -> Iterator[str]:
                     if p.get("text"):
                         yield str(p["text"])
     except httpx.HTTPError as exc:
-        raise AIGatewayError(t.provider, f"stream failed: {exc}") from exc
+        raise AIGatewayError(t.provider, _provider_failure("stream failed", exc)) from exc

@@ -114,7 +114,7 @@ const JSON_LD = {
         "Open-source procurement operating system unifying supplier intelligence, strategic sourcing, contracts, purchase orders, spend analytics and an evidence-cited AI copilot.",
       url: APP_URL,
       softwareVersion: "0.8.0",
-      license: "https://www.gnu.org/licenses/agpl-3.0.html",
+      license: "https://www.apache.org/licenses/LICENSE-2.0",
       author: { "@type": "Organization", name: "Digi Tracks", url: "https://github.com/chandrahotha" },
       codeRepository: "https://github.com/chandrahotha/Vantor",
       programmingLanguage: ["Python", "TypeScript", "SQL"],

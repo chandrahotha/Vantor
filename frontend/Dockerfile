@@ -22,8 +22,16 @@ ARG NEXT_PUBLIC_API_URL=http://localhost:8000
 # routes-manifest.json, so the proxy target must be known here too — setting it
 # only at runtime leaves every /api call to fall through to the app's own 404.
 ARG INTERNAL_API_URL=
+# These two are read by next.config.mjs, which runs at build time: the CSP
+# (connect-src for the identity provider) and the HSTS/canonical-URL decision
+# are baked into routes-manifest.json. Passing them only at runtime has no
+# effect on the built server, so they are build args here and in compose.
+ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
+ARG OIDC_PUBLIC_ISSUER=
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 ENV INTERNAL_API_URL=${INTERNAL_API_URL}
+ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
+ENV OIDC_PUBLIC_ISSUER=${OIDC_PUBLIC_ISSUER}
 RUN npm run build
 
 FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS run

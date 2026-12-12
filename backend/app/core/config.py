@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     app_env: str = Field(default="development", alias="APP_ENV")
     app_url: str = Field(default="http://localhost:3000", alias="APP_URL")
     api_url: str = Field(default="http://localhost:8000", alias="API_URL")
+    # Comma-separated browser origins. Keycloak provisioning already reads
+    # WEB_ORIGINS for redirect/web origins; CORS reads the same list so the two
+    # cannot drift apart on a domain change.
+    web_origins: str = Field(default="", alias="WEB_ORIGINS")
     log_level: str = Field(default="info", alias="LOG_LEVEL")
 
     # The defaults are the *host* names, because the default case is running the
@@ -116,6 +120,13 @@ class Settings(BaseSettings):
     # sign-in redirect and token exchange would fail even though the API
     # verifies tokens happily. Empty means one address serves both callers.
     oidc_public_issuer: str = Field(default="", alias="OIDC_PUBLIC_ISSUER")
+    # Where this process fetches signing keys when the token issuer is not
+    # reachable from inside the network (Compose: the browser-facing issuer is
+    # `localhost:8080` but the container reaches Keycloak as `keycloak:8080`).
+    # `OIDC_ISSUER` must stay byte-identical to the token's `iss` claim, so the
+    # fetch address cannot be derived from it in that deployment. Empty means
+    # the issuer itself serves JWKS, which is right for a native run.
+    oidc_jwks_url: str = Field(default="", alias="OIDC_JWKS_URL")
     jwt_audience: str = Field(default="vantor-web", alias="JWT_AUDIENCE")
 
     # ---- Local (passwordless) sign-in ------------------------------------
@@ -140,7 +151,7 @@ class Settings(BaseSettings):
     local_user_name: str = Field(default="Administrator", alias="LOCAL_USER_NAME")
     local_user_email: str = Field(default="operator@vantor.local", alias="LOCAL_USER_EMAIL")
     local_roles: str = Field(
-        default="Super Admin,Organization Admin,Procurement Admin,Procurement Manager,Buyer,Approver,Compliance Reviewer",
+        default="Super Admin,Organization Admin,Procurement Admin,Procurement Manager,Buyer,Approver,Compliance Reviewer,Legal Reviewer",
         alias="LOCAL_ROLES",
     )
     local_session_hours: int = Field(default=12, alias="LOCAL_SESSION_HOURS", ge=1, le=720)
@@ -238,6 +249,8 @@ class Settings(BaseSettings):
 
     @property
     def jwks_url(self) -> str:
+        if self.oidc_jwks_url:
+            return self.oidc_jwks_url
         return f"{self.oidc_issuer.rstrip('/')}/protocol/openid-connect/certs"
 
     def require_prod_secrets(self) -> None:
@@ -282,6 +295,18 @@ class Settings(BaseSettings):
             val = os.getenv(name, "")
             if _is_placeholder(val):
                 raise RuntimeError(f"Refusing production start: {name} is missing or placeholder")
+
+        if self.auth_mode == "both":
+            # `both` exists for migrations: OIDC works while local sign-in is
+            # still available. In production it is a full-privilege bypass next
+            # to a real IdP, because POST /auth/session mints a session for
+            # anyone who can reach the API. Refusing is the only safe default;
+            # a deployment that truly wants this must run it non-production.
+            raise RuntimeError(
+                "Refusing production start: AUTH_MODE=both keeps POST /auth/session "
+                "open, which mints a Super Admin session to any caller who can reach "
+                "the API. Choose AUTH_MODE=oidc or AUTH_MODE=local."
+            )
 
         if self.passwordless_local_auth:
             # Deliberately a warning, not a refusal: `AUTH_MODE=local` is the

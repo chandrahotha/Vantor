@@ -181,6 +181,8 @@ def _allowed_origins() -> set[str]:
 
     s = get_settings()
     origins = {s.app_url.rstrip("/"), s.api_url.rstrip("/")}
+    # Same source of truth as the Keycloak redirect/web origins.
+    origins |= {o.strip().rstrip("/") for o in s.web_origins.split(",") if o.strip()}
     if not s.is_prod:
         origins |= {"http://localhost:3000", "http://127.0.0.1:3000"}
     return origins

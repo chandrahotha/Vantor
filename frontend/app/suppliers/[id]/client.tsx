@@ -27,6 +27,8 @@ type InvoiceRow = { id: string; code: string; status: string; totalMinor: number
 const SCORE_DIMS = ["quality", "delivery", "price", "compliance", "responsiveness"] as const;
 
 export default function SupplierDetail({ id }: { id: string }) {
+  // The id comes from the URL; encode it before it is interpolated into API paths.
+  const sid = encodeURIComponent(id);
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [scorecard, setScorecard] = useState<Scorecard>(null);
@@ -51,17 +53,17 @@ export default function SupplierDetail({ id }: { id: string }) {
     // allSettled: one failing sub-resource used to blank the whole 360 and
     // label it "Supplier not found" even when the supplier loaded fine.
     const [s, ct, sc, cf, q, contractRows, poRows, invRows] = await Promise.allSettled([
-      api<Supplier>(`/api/v1/suppliers/${id}`),
-      api<Contact[]>(`/api/v1/suppliers/${id}/contacts`),
-      api<Scorecard>(`/api/v1/suppliers/${id}/scorecard`),
-      api<Cert[]>(`/api/v1/suppliers/${id}/certifications`),
-      api<Qual>(`/api/v1/suppliers/${id}/qualification`),
+      api<Supplier>(`/api/v1/suppliers/${sid}`),
+      api<Contact[]>(`/api/v1/suppliers/${sid}/contacts`),
+      api<Scorecard>(`/api/v1/suppliers/${sid}/scorecard`),
+      api<Cert[]>(`/api/v1/suppliers/${sid}/certifications`),
+      api<Qual>(`/api/v1/suppliers/${sid}/qualification`),
       // The supplier 360 used to answer only "who is this and are they
       // qualified" — what they have actually been awarded, bought from, and
       // paid for lived on three other pages with no reverse link back here.
-      api<ContractRow[]>(`/api/v1/contracts?supplierId=${id}&limit=10`),
-      api<PORow[]>(`/api/v1/purchase-orders?supplierId=${id}&limit=10`),
-      api<InvoiceRow[]>(`/api/v1/invoices?supplierId=${id}&limit=10`),
+      api<ContractRow[]>(`/api/v1/contracts?supplierId=${sid}&limit=10`),
+      api<PORow[]>(`/api/v1/purchase-orders?supplierId=${sid}&limit=10`),
+      api<InvoiceRow[]>(`/api/v1/invoices?supplierId=${sid}&limit=10`),
     ]);
     if (s.status === "rejected") {
       // Only a 404 from the supplier itself means "not found"; anything else is
@@ -80,7 +82,7 @@ export default function SupplierDetail({ id }: { id: string }) {
     setInvoices(val(invRows) || []);
     const failed = [ct, sc, cf, q, contractRows, poRows, invRows].filter((r) => r.status === "rejected").length;
     setErr(failed ? `${failed} related section${failed === 1 ? "" : "s"} could not be loaded.` : "");
-  }, [id]);
+  }, [sid]);
 
   const { state, error, reload } = useBoot(load);
   const shownErr = err || error;
@@ -91,35 +93,35 @@ export default function SupplierDetail({ id }: { id: string }) {
   }
 
   const addContact = () => act("contact", async () => {
-    await api(`/api/v1/suppliers/${id}/contacts`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify(contactForm) });
+    await api(`/api/v1/suppliers/${sid}/contacts`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify(contactForm) });
     setNote(`Contact ${contactForm.full_name} added.`);
     setContactForm({ full_name: "", email: "", phone: "", role: "" });
   });
 
   const addCert = () => act("cert", async () => {
-    await api(`/api/v1/suppliers/${id}/certifications`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify(certForm) });
+    await api(`/api/v1/suppliers/${sid}/certifications`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify(certForm) });
     setNote(`Certification ${certForm.name} recorded.`);
     setCertForm({ name: "", issuer: "", valid_until: "", document_id: "" });
   });
 
-  const verifyCert = (certId: string, name: string) => act(`cert-${certId}`, async () => {
-    await api(`/api/v1/suppliers/${id}/certifications/${certId}/verify`, { method: "POST", idemKey: newIdemKey() });
+  const verifyCert = (certId: string, name: string) => act(`cert-${encodeURIComponent(certId)}`, async () => {
+    await api(`/api/v1/suppliers/${sid}/certifications/${encodeURIComponent(certId)}/verify`, { method: "POST", idemKey: newIdemKey() });
     setNote(`${name} verified.`);
   });
 
   const submitScorecard = () => act("score", async () => {
     const dims = Object.fromEntries(SCORE_DIMS.map((d) => [d, Number(scoreForm[d]) * 200]));
-    await api(`/api/v1/suppliers/${id}/scorecard`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ dims }) });
+    await api(`/api/v1/suppliers/${sid}/scorecard`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ dims }) });
     setNote("Scorecard saved — grade and risk tier recomputed server-side.");
   });
 
   const submitQual = () => act("qual", async () => {
-    const r = await api<{ status: string }>(`/api/v1/suppliers/${id}/qualification/submit`, { method: "POST", idemKey: newIdemKey() });
+    const r = await api<{ status: string }>(`/api/v1/suppliers/${sid}/qualification/submit`, { method: "POST", idemKey: newIdemKey() });
     setNote(`Qualification submitted (${r.data.status}).`);
   });
 
   const decide = (decision: "qualified" | "rejected") => act(`decide-${decision}`, async () => {
-    await api(`/api/v1/suppliers/${id}/qualification/decide`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ decision, reason: decisionReason }) });
+    await api(`/api/v1/suppliers/${sid}/qualification/decide`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ decision, reason: decisionReason }) });
     setNote(`Qualification ${decision}.`);
     setDecisionReason("");
   });
