@@ -3249,16 +3249,6 @@
               "maxLength": 64,
               "title": "Provider"
             }
-          },
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Tenant Id"
-            }
           }
         ],
         "responses": {

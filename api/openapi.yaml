@@ -2222,13 +2222,6 @@ paths:
           minLength: 1
           maxLength: 64
           title: Provider
-      - name: tenant_id
-        in: query
-        required: false
-        schema:
-          type: string
-          default: ''
-          title: Tenant Id
       responses:
         '200':
           description: Successful Response
