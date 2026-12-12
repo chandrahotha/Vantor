@@ -16,6 +16,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
@@ -82,7 +83,22 @@ export function EntityLink({ kind, id, name }: { kind: keyof typeof ENTITY_LIST_
   );
 }
 
+// An error and an empty state are two different claims about the same data,
+// and a page that renders both says "the request failed" and "there is
+// nothing" at once. Pages render the error next to the list, so the pair is
+// decided here: while any ErrorBox is mounted, Empty renders nothing.
+let errorBoxCount = 0;
+const errorListeners = new Set<() => void>();
+function notifyErrorChange() { for (const listener of errorListeners) listener(); }
+function subscribeErrorChange(listener: () => void) {
+  errorListeners.add(listener);
+  return () => { errorListeners.delete(listener); };
+}
+function errorIsVisible() { return errorBoxCount > 0; }
+
 export function Empty({ title, hint }: { title: string; hint?: string }) {
+  const blocked = useSyncExternalStore(subscribeErrorChange, errorIsVisible, () => false);
+  if (blocked) return null;
   return (
     <div className="empty" role="status">
       <div style={{ fontWeight: 700, color: "var(--ink)" }}>{title}</div>
@@ -91,11 +107,24 @@ export function Empty({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-export function ErrorBox({ message, requestId }: { message: string; requestId?: string }) {
+export function ErrorBox({ message, requestId, onRetry }: { message: string; requestId?: string; onRetry?: () => void }) {
+  useEffect(() => {
+    errorBoxCount += 1;
+    notifyErrorChange();
+    return () => {
+      errorBoxCount -= 1;
+      notifyErrorChange();
+    };
+  }, []);
   return (
     <div className="error" role="alert">
       <div>{message}</div>
       {requestId ? <div className="mono" style={{ fontSize: 12, marginTop: 4 }}>request {requestId}</div> : null}
+      {onRetry ? (
+        <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={onRetry}>
+          Try again
+        </button>
+      ) : null}
     </div>
   );
 }

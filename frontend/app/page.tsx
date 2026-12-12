@@ -151,7 +151,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <LiveRegion>{error ? <ErrorBox message={error} /> : null}{partial ? <ErrorBox message={partial} /> : null}</LiveRegion>
+      <LiveRegion>{error ? <ErrorBox message={error} onRetry={() => void reload()} /> : null}{partial ? <ErrorBox message={partial} /> : null}</LiveRegion>
 
       <div className="cards">
         {mixed && ccys.length > 0 ? (

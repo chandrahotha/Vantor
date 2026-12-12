@@ -112,7 +112,7 @@ export default function SuppliersClient() {
           <p>Every supplier you can buy from. Open one to score it, record certifications, or qualify it.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New supplier</summary>

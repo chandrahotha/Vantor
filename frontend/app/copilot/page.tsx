@@ -165,7 +165,7 @@ export default function Copilot() {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}</LiveRegion>
 
       <>
           {providers ? (

@@ -292,7 +292,7 @@ export function OrdersPage() {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New purchase order</summary>

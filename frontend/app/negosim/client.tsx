@@ -95,7 +95,7 @@ export default function NegoSim() {
           <p>Rehearse a price negotiation before you have it. Nothing here touches real procurement data.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}</LiveRegion>
 
       <div className="panel">
             <div className="toolbar">

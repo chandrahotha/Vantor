@@ -130,7 +130,7 @@ export function SpendPage() {
   return (
     <Shell>
       <div className="pagehead"><div><h1>Spend intelligence</h1><p>Where the money actually went, which suppliers you depend on, and where you are paying above baseline.</p></div></div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       {!s ? <Empty title="No spend posted" hint="Approved POs and invoices aggregate here." />
         : (
@@ -362,7 +362,7 @@ export function DocumentsPage() {
   return (
     <Shell>
       <div className="pagehead"><div><h1>Documents</h1><p>Upload a document, extract its text, then search across everything you have stored.</p></div></div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <div className="toolbar" role="search">
         <label>Upload<input type="file" aria-label="Upload document" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} /></label>

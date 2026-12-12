@@ -168,7 +168,7 @@ export default function SupplierDetail({ id }: { id: string }) {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       {supplier ? (
         <>
@@ -284,7 +284,13 @@ export default function SupplierDetail({ id }: { id: string }) {
           <DataTable caption="Invoices from this supplier" rows={invoices} rowKey={(i) => i.id} columns={invoiceCols}
             empty={<Empty title="No invoices from this supplier" />} />
         </>
-      ) : <Empty title="Supplier not found" hint="It may be outside your tenant." />}
+      ) : (
+        <div className="empty" role="status">
+          <div style={{ fontWeight: 700, color: "var(--ink)" }}>Supplier not found</div>
+          <div style={{ marginTop: 6, color: "var(--muted)" }}>It may be outside your tenant, or the link may be stale.</div>
+          <Link href="/suppliers" style={{ display: "inline-block", marginTop: 12 }}>Back to suppliers</Link>
+        </div>
+      )}
 
       <ConfirmDialog
         open={confirmReject}

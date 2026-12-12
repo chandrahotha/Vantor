@@ -94,7 +94,7 @@ export default function Requisitions() {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New requisition</summary>
@@ -111,7 +111,7 @@ export default function Requisitions() {
       </details>
 
       <DataTable caption="Requisitions" rows={rows} rowKey={(r) => r.id} columns={columns}
-        empty={<Empty title="No requisitions yet" hint="Create one above." />} />
+        empty={<Empty title="No requisitions yet" hint="A requisition asks to buy something before a purchase order exists. Create one above, then submit it for approval." />} />
       <Pager stack={stack} hasMore={more} busy={busy !== ""}
         onPrev={async () => { const st = [...stack]; const pv = st.pop() || ""; setStack(st); await load(pv); }}
         onNext={async () => { setStack((s) => [...s, cursor]); await load(nextCursor); }} />

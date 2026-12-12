@@ -95,7 +95,7 @@ export default function GovernanceClient() {
           <p>The record of every change made in this tenant, plus the categories and budget ceilings that constrain spending.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <div className="cards">
             <div className="card">
@@ -117,7 +117,7 @@ export default function GovernanceClient() {
               <div className="v mono" style={{ fontSize: 18 }}>{period}</div>
             </div>
           </div>
-          {verify && !verify.valid ? (
+          {verify && !verify.valid && !shownErr ? (
             <ErrorBox message={`Audit chain verification failed: ${verify.message}. Treat every derived number on this tenant as suspect until resolved.`} />
           ) : null}
 

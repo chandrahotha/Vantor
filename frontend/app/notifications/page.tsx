@@ -96,7 +96,7 @@ export default function Notifications() {
           <p>Awards, approvals, expiries and price anomalies, newest first. The feed refreshes every 30 seconds.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}</LiveRegion>
 
       <div className="toolbar">
         <button className="ghost" onClick={() => setFilterAndLoad("all")} aria-pressed={filter === "all"}>All</button>

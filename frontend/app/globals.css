@@ -131,7 +131,7 @@ h1 { font-size: var(--fs-24); }
 h2 { font-size: var(--fs-16); font-weight: 650; }
 h3 { font-size: var(--fs-14); font-weight: 600; }
 .mono, td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-13); }
-code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface-2); border-radius: 4px; padding: 1px 5px; }
+code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface-2); border-radius: 4px; padding: 1px 5px; color: var(--ink-2); }
 
 ::selection { background: rgba(0, 56, 255, 0.22); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
@@ -187,7 +187,7 @@ code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surfa
 }
 .side .brand small { display: block; font-size: 10px; font-weight: 500; letter-spacing: 0.02em; color: var(--side-ink); }
 .side .section-label {
-  font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
   color: inherit; padding: 14px 18px 6px;
 }
 .side a, .side .nav-item {
@@ -253,11 +253,11 @@ code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surfa
 .userchip-card {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: rgba(0, 0, 0, 0.22);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 8px;
   margin-bottom: 12px;
   backdrop-filter: blur(4px);
   transition: all var(--t-fast) var(--ease);
@@ -297,7 +297,7 @@ code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surfa
 }
 .userchip-tenant {
   color: rgba(255, 255, 255, 0.85);
-  font-size: 10.5px;
+  font-size: 11px;
   font-family: var(--font-mono);
   white-space: nowrap;
   overflow: hidden;
@@ -308,9 +308,9 @@ code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surfa
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: rgba(255, 255, 255, 0.9);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
-  padding: 4px 8px;
+  padding: 4px 7px;
   border-radius: 5px;
   cursor: pointer;
   flex-shrink: 0;
@@ -1007,6 +1007,7 @@ hr.rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
 /* Shown only once the drawer layout is active; `Shell` always renders it. */
 .nav-toggle { display: none; }
 .nav-scrim { display: none; }
+.nav-close { display: none; }
 
 @media (max-width: 960px) {
   .shell { grid-template-columns: 1fr; }
@@ -1038,6 +1039,26 @@ hr.rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
   }
   .side[data-open="true"] { transform: none; box-shadow: var(--elev-3); }
   .side .brand.brand-logo-full { padding: 12px 16px; margin-bottom: 12px; }
+  /* The drawer covers the toolbar toggle that opened it, so it carries its
+     own close control. Positioned over the brand plate, where the eye already
+     is when the panel opens. */
+  .nav-close {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 18px; right: 12px;
+    z-index: 25;
+    width: 40px; height: 40px;
+    padding: 0;
+    border-radius: var(--radius-m);
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--navy);
+    font-size: 15px;
+    cursor: pointer;
+    box-shadow: none;
+  }
+  .nav-close:hover { background: #fff; }
 
   .nav-scrim {
     display: block;
@@ -1078,6 +1099,16 @@ hr.rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
      every column into unreadable two-character stacks. */
   .gridwrap { -webkit-overflow-scrolling: touch; }
   table.grid { min-width: 620px; }
+  /* Keep the row's identity in view while the rest of the table scrolls: on a
+     phone the first column is the only thing that says which supplier or
+     contract a row belongs to, and it was the first thing to scroll away. */
+  table.grid th:first-child, table.grid td:first-child {
+    position: sticky; left: 0; z-index: 2;
+    background: var(--surface);
+    box-shadow: 1px 0 0 var(--line);
+  }
+  table.grid th:first-child { background: var(--surface-2); z-index: 3; }
+  table.grid tbody tr:hover td:first-child { background: var(--surface-2); }
 
   .modal-overlay { padding: 12px; align-items: flex-end; }
   .modal-container { max-width: 100%; }
@@ -1093,6 +1124,7 @@ hr.rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
 
 @media (max-width: 560px) {
   .cards { grid-template-columns: 1fr; }
+  table.grid th, table.grid td { padding: 8px 10px; }
   .toolbar, .filterbar { gap: 8px; }
   .toolbar label, .filterbar label { flex: 1 1 100%; }
   .toolbar label input, .toolbar label select,
@@ -1107,9 +1139,14 @@ hr.rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
    is hittable in theory and missed in practice, and this app puts Approve next
    to Reject. Only applied where the primary input really is touch. */
 @media (pointer: coarse) {
-  button, .btn, .iconbtn, .segmented-item, .side a, .palette-item { min-height: 40px; }
+  button, .btn, .iconbtn, .segmented-item, .side a, .palette-item { min-height: 44px; }
+  .topbar button, .nav-toggle, .nav-close { min-width: 44px; min-height: 44px; }
   .btn-sm { padding: 8px 12px; }
-  table.grid td button, table.grid td .btn { min-height: 36px; }
+  table.grid td button, table.grid td .btn { min-height: 44px; }
+  /* A text link in a cell is a 16px-tall hit box by default. */
+  table.grid th button { min-height: 32px; }
+  table.grid td a { display: inline-flex; align-items: center; min-height: 32px; }
+  .side .userchip-logout { min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

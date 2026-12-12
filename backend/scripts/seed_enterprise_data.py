@@ -170,7 +170,7 @@ def seed():
                 "code": "CT-2026-LNT",
                 "title": "Industrial Steel Fabrication & Facility Expansion FY26-27",
                 "supplier_code": "SUP-LNT-05",
-                "status": "pending_approval",
+                "status": "review",
                 "contract_type": "Procurement Contract",
                 "currency": "INR",
                 "value_minor": 420000000, # 4.2 Cr INR
