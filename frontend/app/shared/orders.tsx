@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, LiveRegion, Money, Pager, useBoot, type Column } from "../../components/ui";
-import { api, fmtMinor, fromMinor, newIdemKey, toMinor } from "../../lib/api";
+import { api, fetchAll, fmtMinor, fromMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type PO = { id: string; code: string; status: string; totalMinor: number; currency: string; supplierId: string; supplierName?: string };
 type POLine = { id: string; lineNo: number; description: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number };
@@ -104,18 +104,18 @@ export function OrdersPage() {
     // so a supplier or requisition created elsewhere shows up without a reload.
     const [r, s, req] = await Promise.all([
       api<PO[]>(`/api/v1/purchase-orders?limit=15&cursor=${encodeURIComponent(cur)}`),
-      api<Supplier[]>("/api/v1/suppliers?limit=100&sort=name&order=asc"),
+      fetchAll<Supplier>("/api/v1/suppliers?sort=name&order=asc"),
       // Only an approved requisition can answer a PO — see
       // `backend/app/routers/purchase.py::create_po` — so the picker only ever
       // offers ones that will actually convert, instead of a 422 after the fact.
-      api<Requisition[]>("/api/v1/requisitions?status=approved&limit=100"),
+      fetchAll<Requisition>("/api/v1/requisitions?status=approved"),
     ]);
     setRows(r.data || []);
     setMore(!!r.pagination?.hasMore);
     setNextCursor(r.pagination?.nextCursor || "");
     setCursor(cur);
-    setSuppliers(s.data || []);
-    setRequisitions(req.data || []);
+    setSuppliers(s);
+    setRequisitions(req);
   }, []);
 
   const { state, error, reload } = useBoot(() => load(""));
@@ -142,6 +142,7 @@ export function OrdersPage() {
           : `PO ${form.code.toUpperCase()} created as draft. It now needs approval.`,
       );
       setForm({ ...form, code: "", requisitionId: "", description: "", quantity: "1", unitPrice: "" });
+      setStack([]);
       await load("");
     });
   }

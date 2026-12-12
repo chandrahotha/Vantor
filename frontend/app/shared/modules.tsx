@@ -314,6 +314,7 @@ export function DocumentsPage() {
         return;
       }
       setNote(`${f.name} stored and hash-verified.`);
+      setStack([]);
       await load("");
     } catch {
       setErr("Upload failed — is the backend reachable?");

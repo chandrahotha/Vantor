@@ -296,8 +296,25 @@ export async function signIn(persona?: string): Promise<Session> {
   return session;
 }
 
-export function logout(): void {
+export async function logout(): Promise<void> {
+  const signedOut = getSession();
   setSession(null);
+  // Local sessions end here. An OIDC session also lives at the identity
+  // provider: without the RP-initiated logout redirect the next sign-in is
+  // silently re-authenticated by the IdP's SSO cookie, which is not what
+  // "Sign out" promises.
+  if (signedOut?.provider !== "oidc" || typeof window === "undefined") return;
+  try {
+    const config = await fetchAuthConfig();
+    const provider = config.oidcProvider;
+    if (!provider?.endSessionEndpoint) return;
+    const url = new URL(provider.endSessionEndpoint);
+    if (provider.clientId) url.searchParams.set("client_id", provider.clientId);
+    url.searchParams.set("post_logout_redirect_uri", window.location.origin);
+    window.location.assign(url.toString());
+  } catch {
+    // The local session is already gone; an unreachable IdP must not keep it.
+  }
 }
 
 /** Keep the session from lapsing while a tab is open.

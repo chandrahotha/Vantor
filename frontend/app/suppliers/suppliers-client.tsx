@@ -86,6 +86,7 @@ export default function SuppliersClient() {
       // flow is on the supplier's own page, which is one click away.
       setNote(`${code} created as a draft. Open it to record certifications and submit it for qualification.`);
       setForm({ code: "", name: "", country: "", currency: "INR" });
+      setStack([]);
       await load("", search, sort, order);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Create failed");

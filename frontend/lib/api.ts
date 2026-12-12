@@ -106,6 +106,21 @@ export function friendly(status: number, code: string, message: string): string 
   return message || `Request failed (${status})`;
 }
 
+/** Fetch every page of a list endpoint. The API caps `limit` at 100, so a
+ *  reference picker that loads one page silently hides the rest of a tenant. */
+export async function fetchAll<T>(path: string, maxPages = 50): Promise<T[]> {
+  const out: T[] = [];
+  let cursor = "";
+  for (let page = 0; page < maxPages; page++) {
+    const sep = path.includes("?") ? "&" : "?";
+    const r = await api<T[]>(`${path}${sep}limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    out.push(...(r.data || []));
+    cursor = r.pagination?.nextCursor || "";
+    if (!cursor) break;
+  }
+  return out;
+}
+
 export async function api<T>(path: string, init?: ApiOptions, retried = false): Promise<{ data: T; pagination: Envelope<T>["pagination"]; requestId: string }> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(init?.headers || {}) };
   const token = tokenGetter();

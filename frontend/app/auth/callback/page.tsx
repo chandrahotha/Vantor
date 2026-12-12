@@ -13,21 +13,26 @@
  * only in this tab's sessionStorage.
  */
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { fetchAuthConfig, setSession } from "../../../lib/auth";
-import { completeOidcSignIn, oidcReturnPath, oidcSession } from "../../../lib/oidc";
+import { fetchAuthConfig, setSession, type AuthConfig } from "../../../lib/auth";
+import { completeOidcSignIn, oidcReturnPath, oidcSession, startOidcSignIn } from "../../../lib/oidc";
 
 type Phase = "working" | "signed-in" | "failed";
 
 function Callback() {
   const params = useSearchParams();
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>("working");
   const [message, setMessage] = useState("");
   // React StrictMode runs effects twice in development; one exchange per code,
   // because an authorization code is single-use and the second attempt would
   // fail with `invalid_grant` and look like a broken login.
   const started = useRef(false);
+  // Kept so "Try again" can restart the flow. The PKCE verifier is consumed by
+  // the first exchange (an authorization code is single-use), so retrying the
+  // exchange itself can never work; a retry has to begin at the IdP again.
+  const configRef = useRef<AuthConfig | null>(null);
 
   const run = useCallback(async () => {
     setPhase("working");
@@ -39,6 +44,7 @@ function Callback() {
       // choose which address that code is posted to.
       const config = await fetchAuthConfig();
       if (!config.oidcProvider) throw new Error("This deployment does not offer identity-provider sign-in.");
+      configRef.current = config;
       const tokens = await completeOidcSignIn(search, config.oidcProvider);
       setSession(oidcSession(tokens));
       setPhase("signed-in");
@@ -67,7 +73,14 @@ function Callback() {
           <h1 className="authscreen-title">Sign-in did not finish</h1>
           <p className="authscreen-sub">{message}</p>
           <div className="authscreen-actions">
-            <button type="button" className="btn btn-primary btn-md" onClick={() => { started.current = false; void run(); }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-md"
+              onClick={() => {
+                if (configRef.current) void startOidcSignIn(configRef.current);
+                else router.push("/");
+              }}
+            >
               Try again
             </button>
             <Link className="btn btn-ghost btn-md" href="/">

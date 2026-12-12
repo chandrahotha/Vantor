@@ -329,7 +329,7 @@ export default function Shell({ children, user }: { children: ReactNode; user?: 
         title="Sign out of VANTOR?"
         confirmLabel="Sign out"
         onCancel={() => setConfirmSignOut(false)}
-        onConfirm={() => { setConfirmSignOut(false); logout(); }}
+        onConfirm={() => { setConfirmSignOut(false); void logout(); }}
         body={
           <>
             You will be returned to the identity provider. Anything typed into a form

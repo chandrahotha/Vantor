@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, Button, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, FilterBar, LiveRegion, Money, Pager, Segmented, useBoot, useToast, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
+import { api, fetchAll, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Rfq = { id: string; code: string; title: string; status: string; currency: string; lineCount?: number };
 type Comp = { quoteId: string; supplierId: string; supplierName: string; status: string; currency: string; totalMinor: number; lineCount: number };
@@ -98,8 +98,8 @@ export default function Rfqs() {
     setMore(!!r.pagination?.hasMore);
     setNextCursor(r.pagination?.nextCursor || "");
     setCursor(cur);
-    const s = await api<Supplier[]>("/api/v1/suppliers?limit=100&sort=name&order=asc");
-    setSuppliers(s.data || []);
+    const s = await fetchAll<Supplier>("/api/v1/suppliers?sort=name&order=asc");
+    setSuppliers(s);
   }, []);
 
   const { state, error, reload } = useBoot(() => load(""));
@@ -122,6 +122,7 @@ export default function Rfqs() {
       });
       setForm({ code: "", title: "", currency: form.currency, description: "", quantity: "1", uom: "each" });
       setNote(`RFQ ${form.code.toUpperCase()} created.`);
+      setStack([]);
       await load("");
     });
   }

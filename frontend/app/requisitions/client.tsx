@@ -40,6 +40,7 @@ export default function Requisitions() {
       });
       setNote(`Requisition ${form.code.toUpperCase()} created as draft.`);
       setForm({ code: "", title: "", description: "", quantity: "1", estPrice: "" });
+      setStack([]);
       await load("");
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Create failed");

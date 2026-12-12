@@ -60,6 +60,7 @@ export default function GovernanceClient() {
     await api("/api/v1/catalog/categories", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ code: catForm.code, name: catForm.name, parent_id: catForm.parentId || null }) });
     setNote(`Category ${catForm.code.toUpperCase()} created.`);
     setCatForm({ code: "", name: "", parentId: "" });
+    setStack([]);
     await load("");
   });
 
@@ -67,6 +68,7 @@ export default function GovernanceClient() {
     await api("/api/v1/catalog/items", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ code: itemForm.code, name: itemForm.name, uom: itemForm.uom, currency: itemForm.currency, category_id: itemForm.categoryId || null, ref_price_minor: toMinor(itemForm.refPrice || 0, itemForm.currency) }) });
     setNote(`Catalog item ${itemForm.code} created.`);
     setItemForm({ code: "", name: "", uom: "each", refPrice: "", currency: "INR", categoryId: "" });
+    setStack([]);
     await load("");
   });
 
@@ -202,7 +204,7 @@ export default function GovernanceClient() {
           <h2 style={{ marginTop: 20 }}>Audit trail</h2>
           <div className="toolbar" role="search">
             <label>Filter by action<input aria-label="Filter audit by action" value={action} onChange={(e) => setAction(e.target.value.toUpperCase())} placeholder="RFQ_AWARDED" /></label>
-            <button className="ghost" onClick={() => load("")}>Apply</button>
+            <button className="ghost" onClick={() => { setStack([]); void load(""); }}>Apply</button>
           </div>
           <DataTable caption="Audit event trail" rows={events} rowKey={(e) => e.id} columns={evCols}
             empty={<Empty title="No audit events match" hint="Every write in this tenant lands here, hash-chained." />} />

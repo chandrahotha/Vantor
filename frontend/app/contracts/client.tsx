@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, LiveRegion, Money, Pager, useBoot, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
+import { api, fetchAll, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Contract = { id: string; code: string; title: string; status: string; endDate: string; valueMinor: number; currency: string; supplierId: string; supplierName?: string };
 type Obligation = { id: string; title: string; status: string; dueDate: string; owner: string };
@@ -73,13 +73,13 @@ export default function ContractsPage() {
   const load = useCallback(async (cur: string) => {
     const [c, s] = await Promise.all([
       api<Contract[]>(`/api/v1/contracts?limit=15&cursor=${encodeURIComponent(cur)}`),
-      api<Supplier[]>("/api/v1/suppliers?limit=100&sort=name&order=asc"),
+      fetchAll<Supplier>("/api/v1/suppliers?sort=name&order=asc"),
     ]);
     setRows(c.data || []);
     setMore(!!c.pagination?.hasMore);
     setNextCursor(c.pagination?.nextCursor || "");
     setCursor(cur);
-    setSuppliers(s.data || []);
+    setSuppliers(s);
   }, []);
 
   const { state, error, reload } = useBoot(() => load(""));
@@ -101,6 +101,7 @@ export default function ContractsPage() {
     });
     setNote(`Contract ${form.code.toUpperCase()} created.`);
     setForm({ code: "", title: "", supplierId: "", value: "", currency: "INR", start: "", end: "" });
+    setStack([]);
     await load("");
   });
 

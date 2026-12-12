@@ -153,16 +153,28 @@ export function StatCard({ label, value, tone }: { label: string; value: string;
  *  after an arbitrary number of Next clicks. */
 export function Pager({ stack, onPrev, hasMore, onNext, busy }: {
   stack: string[];
-  onPrev: () => void;
+  onPrev: () => void | Promise<void>;
   hasMore: boolean;
-  onNext: () => void;
+  onNext: () => void | Promise<void>;
   busy?: boolean;
 }) {
+  // `busy` only reaches the button on the next render, so a double click in the
+  // same tick used to push the same cursor twice and reload the same page. The
+  // ref is checked synchronously and released when the load settles.
+  const inFlight = useRef(false);
+  const run = (fn: () => void | Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    void Promise.resolve()
+      .then(fn)
+      .catch(() => { /* the page shows its own load error */ })
+      .finally(() => { inFlight.current = false; });
+  };
   return (
     <div className="pager">
-      <button disabled={busy || stack.length === 0} onClick={onPrev}>← Prev</button>
+      <button disabled={busy || stack.length === 0} onClick={() => run(onPrev)}>← Prev</button>
       <span className="mono" style={{ fontSize: 12 }}>page {stack.length + 1}</span>
-      <button disabled={busy || !hasMore} onClick={onNext}>Next →</button>
+      <button disabled={busy || !hasMore} onClick={() => run(onNext)}>Next →</button>
     </div>
   );
 }
