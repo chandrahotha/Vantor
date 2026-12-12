@@ -5,7 +5,7 @@
  *  HTTP status codes to the user, and crashing on a malformed frame. Everything
  *  AI-shaped now goes through here so it cannot drift from `api()` again.
  */
-import { API_URL, ApiError, friendly } from "./api";
+import { API_URL, ApiError, friendly, recoverUnauthorized } from "./api";
 import { getSession } from "./auth";
 
 /** One row from `GET /ai/providers`. Keys are never returned by the API. */
@@ -107,11 +107,14 @@ export async function aiStream(req: StreamRequest, handlers: StreamHandlers): Pr
   if (token) headers.Authorization = `Bearer ${token}`;
   if (req.providerKey) headers["X-Vantor-Provider-Key"] = req.providerKey;
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}/api/v1/ai/stream`, {
+  const doFetch = () => {
+    // Re-read the token on a retry: a refresh replaces the session.
+    const fresh = getSession()?.token;
+    const h = { ...headers };
+    if (fresh) h.Authorization = `Bearer ${fresh}`; else delete h.Authorization;
+    return fetch(`${API_URL}/api/v1/ai/stream`, {
       method: "POST",
-      headers,
+      headers: h,
       body: JSON.stringify({
         prompt: req.prompt,
         ...(req.provider ? { provider: req.provider } : {}),
@@ -120,6 +123,13 @@ export async function aiStream(req: StreamRequest, handlers: StreamHandlers): Pr
       }),
       signal: handlers.signal,
     });
+  };
+  let res: Response;
+  try {
+    res = await doFetch();
+    // A 401 here used to leave the copilot stuck until navigation; it now gets
+    // the same one-refresh-then-sign-out recovery as the JSON API path.
+    if (res.status === 401 && await recoverUnauthorized()) res = await doFetch();
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return;
     // An unreachable copilot is reported as unreachable. It used to answer with

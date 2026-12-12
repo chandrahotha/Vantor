@@ -24,6 +24,10 @@ const PAGES: Hit[] = [
 /** Command palette — Ctrl/⌘+K. Real navigation + live supplier search. */
 export default function CommandPalette() {
   const [open, setOpen] = useState(false);
+  // The keydown listener below subscribes once, so it must read the current
+  // open state from a ref instead of the `open` value it closed over.
+  const openRef = useRef(open);
+  useEffect(() => { openRef.current = open; }, [open]);
   const [q, setQ] = useState("");
   const [supHits, setSupHits] = useState<Hit[]>([]);
   const [active, setActive] = useState(0);
@@ -59,8 +63,8 @@ export default function CommandPalette() {
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (open) hide(); else show();
-      } else if (e.key === "Escape") {
+        if (openRef.current) hide(); else show();
+      } else if (e.key === "Escape" && openRef.current) {
         hide();
       }
     }
@@ -77,8 +81,8 @@ export default function CommandPalette() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("vantor:open-palette", onOpenRequest);
     };
-    // `open` is read but not tracked on purpose: re-subscribing on every toggle is
-    // pure overhead, and `show()` is a no-op when the palette is already open.
+    // `open` is read through openRef on purpose: re-subscribing on every toggle
+    // is pure overhead, and show() is a no-op when the palette is already open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

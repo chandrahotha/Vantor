@@ -48,6 +48,14 @@
 const RAW_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const SAME_ORIGIN_API = RAW_API.trim() === "";
 const API_ORIGIN = SAME_ORIGIN_API ? "" : new URL(RAW_API).origin;
+/** The identity provider as the browser reaches it. It is a separate value
+ *  from the issuer the API verifies against: in Compose the API talks to
+ *  `http://keycloak:8080` while the browser must use a public address. The
+ *  OIDC code exchanges the authorization code (and refreshes tokens) directly
+ *  with this origin, so `connect-src` has to name it or sign-in dies on a CSP
+ *  violation that looks like a network outage. */
+const RAW_OIDC = (process.env.OIDC_PUBLIC_ISSUER || "").trim();
+const OIDC_ORIGIN = RAW_OIDC ? new URL(RAW_OIDC).origin : "";
 /** The in-container API address, used only by the server-side proxy. */
 const INTERNAL_API = process.env.INTERNAL_API_URL || "";
 const APP_ORIGIN = new URL(
@@ -65,12 +73,11 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  // The API and the identity provider are the only other origins this app talks
-  // to. `connect-src` covers fetch/XHR; `form-action` covers a stray form post.
-  // The API is the only other origin this app talks to. The identity
-  // provider used to be listed here too; sign-in is now served by the API
-  // itself, so naming a Keycloak host would widen the policy for nothing.
-  `connect-src 'self'${API_ORIGIN ? ` ${API_ORIGIN}` : ""}`,
+  // The API and the identity provider are the only other origins this app
+  // talks to. `connect-src` covers fetch/XHR (including the OIDC token
+  // exchange); `form-action` covers a stray form post. The IdP origin is
+  // omitted when none is configured, which is the local-only deployment.
+  `connect-src 'self'${API_ORIGIN ? ` ${API_ORIGIN}` : ""}${OIDC_ORIGIN ? ` ${OIDC_ORIGIN}` : ""}`,
   // Nothing is framed any more: the silent-check-sso iframe went with Keycloak.
   "frame-src 'none'",
   "object-src 'none'",

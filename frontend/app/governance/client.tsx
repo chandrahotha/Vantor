@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import Shell from "../../components/Shell";
 import PaletteSwitcher from "../../components/PaletteSwitcher";
 import { AuthScreen, Badge, DataTable, Empty, ErrorBox, LiveRegion, Pager, useBoot, type Column } from "../../components/ui";
-import { api, newIdemKey } from "../../lib/api";
+import { api, fmtDateTime, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Event = {
   id: string; actor: string; action: string; resource: string; resourceId: string;
@@ -57,14 +57,14 @@ export default function GovernanceClient() {
   }
 
   const createCategory = () => act("cat", async () => {
-    await api("/api/v1/catalog/categories", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify(catForm) });
+    await api("/api/v1/catalog/categories", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ code: catForm.code, name: catForm.name, parent_id: catForm.parentId || null }) });
     setNote(`Category ${catForm.code.toUpperCase()} created.`);
     setCatForm({ code: "", name: "", parentId: "" });
     await load("");
   });
 
   const createItem = () => act("item", async () => {
-    await api("/api/v1/catalog/items", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ ...itemForm, ref_price_minor: Math.round(Number(itemForm.refPrice || 0) * 100) }) });
+    await api("/api/v1/catalog/items", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ code: itemForm.code, name: itemForm.name, uom: itemForm.uom, currency: itemForm.currency, category_id: itemForm.categoryId || null, ref_price_minor: toMinor(itemForm.refPrice || 0, itemForm.currency) }) });
     setNote(`Catalog item ${itemForm.code} created.`);
     setItemForm({ code: "", name: "", uom: "each", refPrice: "", currency: "INR", categoryId: "" });
     await load("");
@@ -77,7 +77,7 @@ export default function GovernanceClient() {
   });
 
   const evCols: Column<Event>[] = [
-    { key: "when", header: "When", render: (e) => <span className="mono" style={{ fontSize: 12 }}>{new Date(e.occurredAt).toLocaleString()}</span> },
+    { key: "when", header: "When", render: (e) => <span className="mono" style={{ fontSize: 12 }}>{fmtDateTime(e.occurredAt)}</span> },
     { key: "actor", header: "Actor", render: (e) => e.actor },
     { key: "action", header: "Action", render: (e) => <Badge tone="info">{e.action}</Badge> },
     { key: "resource", header: "Resource", render: (e) => <span className="mono">{e.resource}{e.resourceId ? `/${e.resourceId.slice(0, 8)}` : ""}</span> },
@@ -172,7 +172,7 @@ export default function GovernanceClient() {
               { key: "name", header: "Name", render: (i) => i.name },
               { key: "uom", header: "UoM", render: (i) => i.uom },
               { key: "cat", header: "Category", render: (i) => (categories.find((c) => c.id === i.categoryId)?.code ?? "—") },
-              { key: "price", header: "Reference price", numeric: true, render: (i) => (i.refPriceMinor ? `${(i.refPriceMinor / 100).toFixed(2)} ${i.currency}` : "—") },
+              { key: "price", header: "Reference price", numeric: true, render: (i) => (i.refPriceMinor ? fmtMinor(i.refPriceMinor, i.currency) : "—") },
             ]}
             empty={<Empty title="Catalog is empty" hint="Uncategorised POs are flagged as maverick spend." />} />
 

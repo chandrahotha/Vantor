@@ -45,6 +45,21 @@ export default function SuppliersClient() {
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const highlight = deepLink && dismissedFor !== deepLink ? deepLink : "";
 
+  // The palette can link to a supplier that is not on the loaded page (the list
+  // is paginated and sorted by created_at), so fetch the highlighted one by id
+  // and prepend it instead of silently doing nothing.
+  useEffect(() => {
+    if (!deepLink || rows.some((r) => r.id === deepLink)) return;
+    let cancelled = false;
+    api<Supplier>(`/api/v1/suppliers/${deepLink}`)
+      .then((r) => {
+        if (cancelled || !r.data) return;
+        setRows((prev) => (prev.some((p) => p.id === r.data.id) ? prev : [r.data, ...prev]));
+      })
+      .catch(() => { /* unknown id: keep the list as-is */ });
+    return () => { cancelled = true; };
+  }, [deepLink, rows]);
+
   useEffect(() => {
     if (!highlight || rows.length === 0) return;
     const el = rowRefs.current[highlight];

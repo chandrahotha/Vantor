@@ -122,7 +122,7 @@ for (const [p, ops] of Object.entries(spec.paths)) {
  *  it unverified, so the list is asserted to match the source below.
  */
 const DYNAMIC_TAILS: Record<string, string[]> = {
-  "/api/v1/purchase-orders/{}/{}": ["approve", "send"],
+  "/api/v1/purchase-orders/{}/{}": ["approve", "send", "close"],
 };
 
 const rawCalls = sources(ROOT).flatMap((f) => extractCalls(readFileSync(f, "utf8"), f));

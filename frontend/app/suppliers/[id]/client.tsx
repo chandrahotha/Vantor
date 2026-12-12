@@ -3,17 +3,28 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import Shell from "../../../components/Shell";
 import { AuthScreen, Badge, ConfirmDialog, DataTable, Empty, ErrorBox, LiveRegion, Money, StatCard, useBoot, type Column } from "../../../components/ui";
-import { api, fmtMinor, newIdemKey } from "../../../lib/api";
+import { ApiError, api, fmtMinor, newIdemKey } from "../../../lib/api";
 type Supplier = { id: string; code: string; name: string; status: string; country: string; currency: string; riskTier?: string; categoryId?: string; categoryName?: string };
 type Contact = { id: string; fullName: string; email: string; phone: string; role: string };
 type Scorecard = { supplierId: string; score: number; grade: string; risk_tier: string; dims: Record<string, number> } | null;
 type Cert = { id: string; name: string; issuer: string; validUntil: string; status: string };
-type Qual = { status: string; exists: boolean; checklist?: { key: string; label: string; done: boolean }[] };
+type Qual = { status: string; exists: boolean; checklist?: Record<string, unknown> | null };
+
+/** The API stores the qualification checklist as a flexible object (e.g.
+ *  certifications_total), so it is rendered entry by entry instead of being
+ *  mistaken for an array, which hid the block entirely. */
+const CHECKLIST_LABELS: Record<string, string> = {
+  certifications_total: "Certifications on file",
+  certifications_verified: "Verified certifications",
+  scorecard_grade: "Scorecard grade",
+};
 type ContractRow = { id: string; code: string; title: string; status: string; valueMinor: number; currency: string; endDate: string };
 type PORow = { id: string; code: string; status: string; totalMinor: number; currency: string };
 type InvoiceRow = { id: string; code: string; status: string; totalMinor: number; currency: string; poCode?: string };
 
-const SCORE_DIMS = ["financial", "quality", "delivery", "service", "compliance"] as const;
+// The server's scoring engine defines exactly these dimensions, in permille
+// (0..1000). The form keeps a 1–5 scale for people and converts on submit.
+const SCORE_DIMS = ["quality", "delivery", "price", "compliance", "responsiveness"] as const;
 
 export default function SupplierDetail({ id }: { id: string }) {
   const [supplier, setSupplier] = useState<Supplier | null>(null);
@@ -29,7 +40,7 @@ export default function SupplierDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState("");
   const [contactForm, setContactForm] = useState({ full_name: "", email: "", phone: "", role: "" });
   const [certForm, setCertForm] = useState({ name: "", issuer: "", valid_until: "", document_id: "" });
-  const [scoreForm, setScoreForm] = useState<Record<(typeof SCORE_DIMS)[number], string>>({ financial: "3", quality: "3", delivery: "3", service: "3", compliance: "3" });
+  const [scoreForm, setScoreForm] = useState<Record<(typeof SCORE_DIMS)[number], string>>({ quality: "3", delivery: "3", price: "3", compliance: "3", responsiveness: "3" });
   const [decisionReason, setDecisionReason] = useState("");
   /** Rejecting a qualification blocks the supplier from being sourced; it is
    *  confirmed, and the dialog is where the reason is asked for, because the
@@ -37,7 +48,9 @@ export default function SupplierDetail({ id }: { id: string }) {
   const [confirmReject, setConfirmReject] = useState(false);
 
   const load = useCallback(async () => {
-    const [s, ct, sc, cf, q, contractRows, poRows, invRows] = await Promise.all([
+    // allSettled: one failing sub-resource used to blank the whole 360 and
+    // label it "Supplier not found" even when the supplier loaded fine.
+    const [s, ct, sc, cf, q, contractRows, poRows, invRows] = await Promise.allSettled([
       api<Supplier>(`/api/v1/suppliers/${id}`),
       api<Contact[]>(`/api/v1/suppliers/${id}/contacts`),
       api<Scorecard>(`/api/v1/suppliers/${id}/scorecard`),
@@ -50,14 +63,23 @@ export default function SupplierDetail({ id }: { id: string }) {
       api<PORow[]>(`/api/v1/purchase-orders?supplierId=${id}&limit=10`),
       api<InvoiceRow[]>(`/api/v1/invoices?supplierId=${id}&limit=10`),
     ]);
-    setSupplier(s.data);
-    setContacts(ct.data || []);
-    setScorecard(sc.data);
-    setCerts(cf.data || []);
-    setQual(q.data);
-    setContracts(contractRows.data || []);
-    setPos(poRows.data || []);
-    setInvoices(invRows.data || []);
+    if (s.status === "rejected") {
+      // Only a 404 from the supplier itself means "not found"; anything else is
+      // a real error the error box should show.
+      if (s.reason instanceof ApiError && s.reason.status === 404) { setSupplier(null); return; }
+      throw s.reason;
+    }
+    const val = <T,>(r: PromiseSettledResult<{ data: T }>): T | undefined => r.status === "fulfilled" ? r.value.data : undefined;
+    setSupplier(s.value.data);
+    setContacts(val(ct) || []);
+    setScorecard(val(sc) ?? null);
+    setCerts(val(cf) || []);
+    setQual(val(q) ?? null);
+    setContracts(val(contractRows) || []);
+    setPos(val(poRows) || []);
+    setInvoices(val(invRows) || []);
+    const failed = [ct, sc, cf, q, contractRows, poRows, invRows].filter((r) => r.status === "rejected").length;
+    setErr(failed ? `${failed} related section${failed === 1 ? "" : "s"} could not be loaded.` : "");
   }, [id]);
 
   const { state, error, reload } = useBoot(load);
@@ -86,7 +108,7 @@ export default function SupplierDetail({ id }: { id: string }) {
   });
 
   const submitScorecard = () => act("score", async () => {
-    const dims = Object.fromEntries(SCORE_DIMS.map((d) => [d, Number(scoreForm[d])]));
+    const dims = Object.fromEntries(SCORE_DIMS.map((d) => [d, Number(scoreForm[d]) * 200]));
     await api(`/api/v1/suppliers/${id}/scorecard`, { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ dims }) });
     setNote("Scorecard saved — grade and risk tier recomputed server-side.");
   });
@@ -184,9 +206,11 @@ export default function SupplierDetail({ id }: { id: string }) {
             <p>
               Current state: <Badge tone={qual?.status === "qualified" ? "ok" : qual?.status === "rejected" ? "bad" : "warn"}>{qual?.status ?? "draft"}</Badge>
             </p>
-            {qual?.checklist?.length ? (
+            {qual?.checklist && Object.keys(qual.checklist).length ? (
               <ul>
-                {qual.checklist.map((c) => <li key={c.key}>{c.done ? "✔" : "✘"} {c.label}</li>)}
+                {Object.entries(qual.checklist).map(([k, v]) => (
+                  <li key={k}>{CHECKLIST_LABELS[k] ?? k.replace(/_/g, " ")}: {v === null || v === "" ? "—" : String(v)}</li>
+                ))}
               </ul>
             ) : null}
             <div className="toolbar">

@@ -86,16 +86,22 @@ export default function Approvals() {
    *  it needs a written reason. */
   const [confirming, setConfirming] = useState<Approval | null>(null);
 
-  const load = useCallback(async () => {
+  const [nextCursor, setNextCursor] = useState("");
+  const load = useCallback(async (cursor = "") => {
     setErr("");
     try {
-      const r = await api<Approval[]>("/api/v1/approvals?status=requested&limit=25");
-      setRows(r.data ?? []);
+      const r = await api<Approval[]>(`/api/v1/approvals?status=requested&limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      setRows((prev) => cursor ? [...prev, ...(r.data ?? [])] : (r.data ?? []));
+      setNextCursor(r.pagination?.nextCursor ?? "");
     } catch (e) {
-      // 403 simply means this caller is not an approver — not a failure worth
-      // shouting about on a copilot page.
-      if (e instanceof ApiError && e.status === 403) setRows([]);
-      else setErr(e instanceof Error ? e.message : "Approval queue unavailable");
+      // A 403 means this caller is not an approver. It must not masquerade as
+      // an empty queue ("Nothing waiting on you") for a role that cannot see
+      // the queue at all.
+      if (e instanceof ApiError && e.status === 403) {
+        setRows([]);
+        setNextCursor("");
+        setErr("Your role cannot view the approval queue.");
+      } else setErr(e instanceof Error ? e.message : "Approval queue unavailable");
     }
   }, []);
 
@@ -105,7 +111,8 @@ export default function Approvals() {
   const { state } = useBoot(load);
   const ready = state === "ok";
 
-  async function decide(id: string, approve: boolean) {
+  async function decide(a: Approval, approve: boolean) {
+    const id = a.id;
     if (!approve && !reason.trim()) {
       setErr("A rejection needs a written reason.");
       // Announced as an error, because the button looks like it was pressed and
@@ -118,8 +125,11 @@ export default function Approvals() {
     setErr("");
     setNotice("");
     try {
+      // AI-filed approvals (resource `ai:<action>`) live behind their own
+      // decide route; the purchase queue rejects them.
+      const path = a.resource.startsWith("ai:") ? `/api/v1/ai/approvals/${id}/decide` : `/api/v1/approvals/${id}/decide`;
       const r = await api<{ id: string; status: string; resourceStatus?: string }>(
-        `/api/v1/approvals/${id}/decide`,
+        path,
         {
           method: "POST",
           idemKey: newIdemKey(),
@@ -191,7 +201,7 @@ export default function Approvals() {
                 placeholder="Why is this rejected?"
                 style={{ minWidth: 200 }}
               />
-              <Button size="sm" variant="danger" loading={busyId === a.id} disabled={busyId === a.id} onClick={() => decide(a.id, false)}>
+              <Button size="sm" variant="danger" loading={busyId === a.id} disabled={busyId === a.id} onClick={() => decide(a, false)}>
                 Confirm rejection
               </Button>
             </span>
@@ -228,6 +238,11 @@ export default function Approvals() {
           }
         />
       )}
+      {ready && nextCursor ? (
+        <button className="ghost" style={{ marginTop: 8 }} onClick={() => void load(nextCursor)}>
+          Load more approvals
+        </button>
+      ) : null}
 
       <ConfirmDialog
         open={!!confirming}
@@ -239,7 +254,7 @@ export default function Approvals() {
           const a = confirming;
           if (!a) return;
           setConfirming(null);
-          await decide(a.id, true);
+          await decide(a, true);
         }}
         body={
           <>

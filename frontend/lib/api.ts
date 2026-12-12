@@ -55,6 +55,20 @@ export function setRefreshFn(fn: () => Promise<boolean>) {
  *  session; without it a dead token leaves the user staring at a page whose
  *  every panel errors. Deliberately not a fallback to any local identity — the
  *  only outcome is "signed out, sign in again". */
+/** Shared 401 recovery for callers that cannot go through `api()` (the SSE
+ *  stream): refresh once, and only end the session when that fails. Returns
+ *  whether the caller should retry. */
+export async function recoverUnauthorized(): Promise<boolean> {
+  try {
+    if (await refreshFn()) return true;
+  } catch { /* fall through to sign-out */ }
+  unauthorizedFn?.();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("vantor:unauthorized"));
+  }
+  return false;
+}
+
 let unauthorizedFn: (() => void) | null = null;
 /** Register what should happen when the backend rejects the token *after* a
  *  real refresh attempt. `null` unregisters, which the boot's cleanup does —
@@ -137,8 +151,45 @@ export async function api<T>(path: string, init?: ApiOptions, retried = false): 
   return { data: body.data as T, pagination: body.pagination, requestId: body.requestId || rid };
 }
 
-// Zero-decimal currencies must NOT be divided by 100 (JPY, KRW, VND, ...).
-const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "CLP", "ISK", "UGX", "TZS"]);
+// ISO 4217 minor-unit exponents that differ from the usual two. Anything not
+// listed uses 2. Three-decimal currencies (dinar family) are included so a
+// KWD amount is not silently rounded to two places.
+const CURRENCY_DECIMALS: Record<string, number> = {
+  BIF: 0, CLP: 0, DJF: 0, GNF: 0, ISK: 0, JPY: 0, KMF: 0, KRW: 0, PYG: 0,
+  RWF: 0, TZS: 0, UGX: 0, VND: 0, VUV: 0, XAF: 0, XOF: 0, XPF: 0,
+  BHD: 3, IQD: 3, JOD: 3, KWD: 3, LYD: 3, OMR: 3, TND: 3,
+};
+
+/** Number of minor-unit digits for a currency (2 when unknown). */
+export function currencyDecimals(currency?: string): number {
+  return CURRENCY_DECIMALS[(currency || "").toUpperCase()] ?? 2;
+}
+
+/** Major units (what a person types) to minor units (what the API stores). */
+export function toMinor(value: number | string, currency?: string): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return NaN;
+  return Math.round(n * 10 ** currencyDecimals(currency));
+}
+
+/** Minor units (what the API returns) to major units (what a form prefills). */
+export function fromMinor(value: number, currency?: string): number {
+  return value / 10 ** currencyDecimals(currency);
+}
+
+/** Format a server timestamp in the viewer's local time.
+ *
+ *  The API can emit a naive timestamp (SQLite stores no offset), and
+ *  `new Date("2026-12-12T04:56:46")` is parsed as *local* time by browsers,
+ *  silently shifting the value by the viewer's offset. A missing zone means
+ *  UTC here, so append `Z` before parsing; a value that already carries an
+ *  offset is left alone. */
+export function fmtDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value);
+  const d = new Date(hasZone ? value : `${value}Z`);
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+}
 
 /** Currencies whose conventional digit grouping is not the Western 3-3-3.
  *
@@ -152,8 +203,8 @@ const INDIAN_GROUPING = new Set(["INR", "PKR", "LKR", "NPR", "BDT"]);
 export function fmtMinor(minor: number | null | undefined, currency?: string): string {
   if (minor === null || minor === undefined) return "—";
   const ccy = (currency || "").toUpperCase();
-  const divisor = ccy && ZERO_DECIMAL.has(ccy) ? 1 : 100;
-  const frac = divisor === 1 ? 0 : 2;
+  const frac = currencyDecimals(ccy);
+  const divisor = 10 ** frac;
   // No currency named is the tenant-agnostic case used by the should-cost model
   // and the price cases, which are already scoped to one denomination upstream;
   // it keeps the existing grouping so those readouts do not shift.

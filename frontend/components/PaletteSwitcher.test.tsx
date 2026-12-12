@@ -19,7 +19,7 @@ import { PALETTES } from "../lib/palette";
  */
 
 vi.mock("../lib/useTenantBrandOverride", () => ({
-  useTenantBrandOverride: () => ({}),
+  useTenantBrandColors: () => ({}),
 }));
 
 describe("palette switcher accessibility", () => {

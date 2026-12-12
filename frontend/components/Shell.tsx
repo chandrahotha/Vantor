@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./ui";
 import { toggleTheme } from "./ThemeInit";
 import { api } from "../lib/api";
 import { getSession, logout, signIn, subscribeSession, type Session } from "../lib/auth";
+import { useTenantBrandOverride } from "../lib/useTenantBrandOverride";
 
 const NAV: { section?: string; items: [icon: string, label: string, href: string][] }[] = [
   {
@@ -115,6 +116,9 @@ function ThemeToggle() {
 }
 
 export default function Shell({ children, user }: { children: ReactNode; user?: { name: string; tenant: string } }) {
+  // One mount for the whole app: the tenant brand override must be in place on
+  // every screen, not only where the palette switcher happens to render.
+  useTenantBrandOverride();
   const path = usePathname();
   const base = path.split("?")[0];
   const [session, setSessionState] = useState<Session | null>(() => getSession());

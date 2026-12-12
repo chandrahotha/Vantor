@@ -258,6 +258,15 @@ export function useTenantBrandOverride(): BrandColors {
   return useSyncExternalStore(subscribeBrand, () => snapshot, () => EMPTY);
 }
 
+/** Read the brand colours published by the single global override mount.
+ *
+ *  Separate from `useTenantBrandOverride` so a consumer (the palette switcher)
+ *  can label the state without installing a second writer: two mounts would
+ *  each tear down tokens the other still needs. */
+export function useTenantBrandColors(): BrandColors {
+  return useSyncExternalStore(subscribeBrand, () => snapshot, () => EMPTY);
+}
+
 /** The claims carried by the current session token, or null. Never throws.
  *
  *  Decoded here rather than read off an adapter object: a local session is a

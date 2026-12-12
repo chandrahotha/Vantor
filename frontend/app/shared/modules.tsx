@@ -20,7 +20,8 @@ type Summary = {
 
 type Intel = {
   cube: { supplierId: string; supplierName?: string; categoryId: string; categoryName?: string; currency: string; totalMinor: number; poCount: number }[];
-  leakageTotalMinor: number;
+  leakageTotalMinor: number | null;
+  leakageByCurrency: Record<string, number>;
   concentration: { topShareBp: number; topSupplierId: string; topSupplierName?: string; singleSourceRisk: boolean };
 };
 type Case = { id: string; item: string; baselineMinor: number; quotedMinor: number; varianceBp: number; samples: number; status: string };
@@ -155,7 +156,16 @@ export function SpendPage() {
                 <StatCard label="Saved (awards)" value={fmtMinor(s.savedMinor, ccys[0])} tone="good" />
               </>
             )}
-            <StatCard label="Leakage" value={fmtMinor(intel?.leakageTotalMinor || 0)} tone={(intel?.leakageTotalMinor || 0) > 0 ? "bad" : "good"} />
+            {/* The API returns a null total when leakage exists in more than
+                one currency; `|| 0` used to render that as "no leakage". Show
+                the per-currency breakdown it sends instead. */}
+            {intel && Object.keys(intel.leakageByCurrency || {}).length > 0 ? (
+              Object.entries(intel.leakageByCurrency).map(([c, v]) => (
+                <StatCard key={`leak-${c}`} label={`Leakage (${c})`} value={fmtMinor(v, c)} tone={v > 0 ? "bad" : "good"} />
+              ))
+            ) : (
+              <StatCard label="Leakage" value={intel?.leakageTotalMinor == null ? "—" : fmtMinor(intel.leakageTotalMinor)} tone={(intel?.leakageTotalMinor || 0) > 0 ? "bad" : "good"} />
+            )}
           </div>
           {mixed ? (
             <p style={{ color: "var(--muted)", fontSize: 12 }}>
@@ -315,9 +325,9 @@ export function DocumentsPage() {
   async function extract(id: string, filename: string) {
     setBusy(`ex-${id}`); setErr(""); setNote("");
     try {
-      const r = await api<{ chunks: number; quarantined: boolean; kind: string }>(`/api/v1/documents/${id}/extract`, { method: "POST", idemKey: newIdemKey() });
+      const r = await api<{ chunks: number; quarantined: boolean; kind?: string; reason?: string }>(`/api/v1/documents/${id}/extract`, { method: "POST", idemKey: newIdemKey() });
       setNote(r.data.quarantined
-        ? `${filename} (${r.data.kind}) requires scanned document indexing. Stored in compliance archive.`
+        ? `${filename}: ${r.data.reason ?? "no text layer"}${r.data.kind ? ` (${r.data.kind})` : ""} — requires scanned document indexing. Stored in compliance archive.`
         : `${filename}: ${r.data.chunks} chunk(s) extracted and indexed.`);
       await load(cursor);
     } catch (e: unknown) {
@@ -365,7 +375,7 @@ export function DocumentsPage() {
       <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <div className="toolbar" role="search">
-        <label>Upload<input type="file" aria-label="Upload document" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} /></label>
+        <label>Upload<input type="file" aria-label="Upload document" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} /></label>
         <label>Search chunks<input aria-label="Search extracted text" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") search(); }} placeholder="at least 2 characters" /></label>
         <button onClick={search} disabled={busy !== "" || q.trim().length < 2}>{busy === "search" ? "Searching…" : "Search"}</button>
       </div>

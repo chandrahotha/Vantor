@@ -16,7 +16,12 @@ import { describe, expect, it, vi } from "vitest";
 
 async function loadConfig(env: Record<string, string | undefined> = {}) {
   vi.resetModules();
-  for (const [k, v] of Object.entries(env)) process.env[k] = v;
+  for (const [k, v] of Object.entries(env)) {
+    // `process.env.X = undefined` stringifies to "undefined"; a real unset
+    // needs a delete. Tests that exercise the no-IdP policy depend on that.
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
   const mod = await import("./next.config.mjs");
   return mod.default;
 }
@@ -98,17 +103,23 @@ describe("next.config security headers", () => {
     expect(csp).not.toContain("localhost:8000");
   });
 
-  it("names no identity provider, because the app no longer talks to one", async () => {
-    // Sign-in is served by the API itself. This used to add a Keycloak origin
-    // to `connect-src` and put it in `frame-src` for the silent-check-sso
-    // iframe; keeping either would widen the policy for a host nothing
-    // contacts any more.
+  it("allows the browser-reachable identity provider in connect-src", async () => {
+    // The OIDC code exchanges the code and refreshes tokens from the browser,
+    // so the IdP origin must be reachable under CSP. The API's own issuer may
+    // be an in-network name the browser cannot resolve; this value is the
+    // public one.
     const csp = cspOf(
       await headersFor({
         NEXT_PUBLIC_API_URL: "https://api.example.test",
-        NEXT_PUBLIC_KEYCLOAK_URL: "https://id.example.test",
+        OIDC_PUBLIC_ISSUER: "https://id.example.test/realms/vantor",
       }),
     );
+    expect(csp).toContain("https://id.example.test");
+    expect(csp).toContain("frame-src 'none'");
+  });
+
+  it("names no identity provider when none is configured", async () => {
+    const csp = cspOf(await headersFor({ NEXT_PUBLIC_API_URL: "https://api.example.test", OIDC_PUBLIC_ISSUER: undefined }));
     expect(csp).not.toContain("id.example.test");
     expect(csp).toContain("frame-src 'none'");
   });
@@ -118,7 +129,7 @@ describe("next.config security headers", () => {
     // the browser calls `/api` on its own origin. An empty value must not
     // produce a dangling `connect-src 'self' ` with a trailing origin-less
     // space, and must never throw on `new URL("")`.
-    const csp = cspOf(await headersFor({ NEXT_PUBLIC_API_URL: "" }));
+    const csp = cspOf(await headersFor({ NEXT_PUBLIC_API_URL: "", OIDC_PUBLIC_ISSUER: undefined }));
     expect(csp).toContain("connect-src 'self';");
     expect(csp).not.toContain("localhost:8000");
   });

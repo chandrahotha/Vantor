@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, LiveRegion, Money, Pager, useBoot, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey } from "../../lib/api";
+import { api, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Contract = { id: string; code: string; title: string; status: string; endDate: string; valueMinor: number; currency: string; supplierId: string; supplierName?: string };
 type Obligation = { id: string; title: string; status: string; dueDate: string; owner: string };
@@ -95,7 +95,7 @@ export default function ContractsPage() {
       method: "POST", idemKey: newIdemKey(),
       body: JSON.stringify({
         code: form.code, title: form.title, supplier_id: form.supplierId || "",
-        value_minor: Math.round(Number(form.value || 0) * 100), currency: form.currency,
+        value_minor: toMinor(form.value || 0, form.currency), currency: form.currency,
         start_date: form.start, end_date: form.end,
       }),
     });

@@ -122,18 +122,23 @@ export function restoreSession(): Session | null {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Session;
-    if (!isLive(parsed)) {
-      localStorage.removeItem(STORAGE_KEY);
-      sessionStorage.removeItem(REFRESH_KEY);
-      return null;
-    }
     // The refresh token was deliberately kept out of `localStorage`; re-adopt it
     // for this tab, and if it is gone (new tab, or the tab was closed) fall back
     // to the access token, which still works until it expires.
     const refreshToken = sessionStorage.getItem(REFRESH_KEY) ?? parsed.refreshToken ?? "";
+    // An expired access token is not a dead session when there is a refresh
+    // token: OIDC access tokens live minutes, and discarding the pair forced a
+    // full re-login after five idle minutes. Adopt it and let the first 401 (or
+    // keepFresh) renew it. Local sessions have nothing to renew with.
+    const renewable = parsed.provider === "oidc" && !!refreshToken;
+    if (!isLive(parsed) && !renewable) {
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(REFRESH_KEY);
+      return null;
+    }
     current = refreshToken ? { ...parsed, refreshToken } : parsed;
-    for (const l of listeners) l(parsed);
-    return parsed;
+    for (const l of listeners) l(current);
+    return current;
   } catch {
     return null;
   }
@@ -196,7 +201,19 @@ export async function fetchAuthConfig(signal?: AbortSignal): Promise<AuthConfig>
  *  `fetchAuthConfig` from here, and a static cycle between the two would make
  *  module initialisation order matter for no reason.
  */
+let refreshInFlight: Promise<boolean> | null = null;
+
 export async function refreshOidcSession(): Promise<boolean> {
+  // Keycloak rotates refresh tokens: two parallel 401s must not spend the same
+  // token twice, or one request wins and the loser reports "signed out".
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = doRefreshOidcSession().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+async function doRefreshOidcSession(): Promise<boolean> {
   const s = current;
   if (!s || s.provider !== "oidc") return false;
   const refreshToken = s.refreshToken || (typeof sessionStorage !== "undefined" ? sessionStorage.getItem(REFRESH_KEY) || "" : "");
@@ -307,7 +324,11 @@ export function keepFresh(onExpired: () => void): () => void {
       // tab left open while acting as "Approver" would silently renew back
       // to the default operator identity partway through, which is exactly
       // the kind of identity-under-your-feet bug personas exist to prevent.
-      await signIn(s.persona);
+      // An OIDC session is renewed at the IdP, never through the local
+      // sign-in route (which 404s in OIDC-only mode and would replace an
+      // OIDC identity with a local one in `both` mode).
+      if (s.provider === "oidc") await refreshOidcSession();
+      else await signIn(s.persona);
     } catch {
       // Keep the current token; it is still valid. If it does lapse the next
       // tick reports it, and any request that 401s ends the session anyway.
