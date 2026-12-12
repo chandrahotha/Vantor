@@ -16,7 +16,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ..models.audit import AuditEvent
@@ -81,6 +81,12 @@ def record_event(
     except Exception:
         dialect = ""
     if dialect == "postgresql":
+        # FOR UPDATE locks the *existing* tail row; it does not stop a second
+        # appender that read the same tail from inserting another child of it
+        # (Postgres does not rescan under READ COMMITTED after the lock wait).
+        # A transaction-scoped advisory lock per tenant serialises the read and
+        # the insert, so the chain cannot fork under concurrent writers.
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"audit:{tenant_id}"})
         stmt = stmt.with_for_update()
     tail = db.execute(stmt).first()
     last_at: datetime | None = tail[0] if tail else None

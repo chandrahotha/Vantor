@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import Shell from "../../components/Shell";
 import PaletteSwitcher from "../../components/PaletteSwitcher";
 import { AuthScreen, Badge, DataTable, Empty, ErrorBox, LiveRegion, Pager, useBoot, type Column } from "../../components/ui";
-import { api, newIdemKey } from "../../lib/api";
+import { api, fmtDateTime, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Event = {
   id: string; actor: string; action: string; resource: string; resourceId: string;
@@ -57,16 +57,18 @@ export default function GovernanceClient() {
   }
 
   const createCategory = () => act("cat", async () => {
-    await api("/api/v1/catalog/categories", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify(catForm) });
+    await api("/api/v1/catalog/categories", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ code: catForm.code, name: catForm.name, parent_id: catForm.parentId || null }) });
     setNote(`Category ${catForm.code.toUpperCase()} created.`);
     setCatForm({ code: "", name: "", parentId: "" });
+    setStack([]);
     await load("");
   });
 
   const createItem = () => act("item", async () => {
-    await api("/api/v1/catalog/items", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ ...itemForm, ref_price_minor: Math.round(Number(itemForm.refPrice || 0) * 100) }) });
+    await api("/api/v1/catalog/items", { method: "POST", idemKey: newIdemKey(), body: JSON.stringify({ code: itemForm.code, name: itemForm.name, uom: itemForm.uom, currency: itemForm.currency, category_id: itemForm.categoryId || null, ref_price_minor: toMinor(itemForm.refPrice || 0, itemForm.currency) }) });
     setNote(`Catalog item ${itemForm.code} created.`);
     setItemForm({ code: "", name: "", uom: "each", refPrice: "", currency: "INR", categoryId: "" });
+    setStack([]);
     await load("");
   });
 
@@ -77,7 +79,7 @@ export default function GovernanceClient() {
   });
 
   const evCols: Column<Event>[] = [
-    { key: "when", header: "When", render: (e) => <span className="mono" style={{ fontSize: 12 }}>{new Date(e.occurredAt).toLocaleString()}</span> },
+    { key: "when", header: "When", render: (e) => <span className="mono" style={{ fontSize: 12 }}>{fmtDateTime(e.occurredAt)}</span> },
     { key: "actor", header: "Actor", render: (e) => e.actor },
     { key: "action", header: "Action", render: (e) => <Badge tone="info">{e.action}</Badge> },
     { key: "resource", header: "Resource", render: (e) => <span className="mono">{e.resource}{e.resourceId ? `/${e.resourceId.slice(0, 8)}` : ""}</span> },
@@ -95,7 +97,7 @@ export default function GovernanceClient() {
           <p>The record of every change made in this tenant, plus the categories and budget ceilings that constrain spending.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <div className="cards">
             <div className="card">
@@ -117,7 +119,7 @@ export default function GovernanceClient() {
               <div className="v mono" style={{ fontSize: 18 }}>{period}</div>
             </div>
           </div>
-          {verify && !verify.valid ? (
+          {verify && !verify.valid && !shownErr ? (
             <ErrorBox message={`Audit chain verification failed: ${verify.message}. Treat every derived number on this tenant as suspect until resolved.`} />
           ) : null}
 
@@ -172,7 +174,7 @@ export default function GovernanceClient() {
               { key: "name", header: "Name", render: (i) => i.name },
               { key: "uom", header: "UoM", render: (i) => i.uom },
               { key: "cat", header: "Category", render: (i) => (categories.find((c) => c.id === i.categoryId)?.code ?? "—") },
-              { key: "price", header: "Reference price", numeric: true, render: (i) => (i.refPriceMinor ? `${(i.refPriceMinor / 100).toFixed(2)} ${i.currency}` : "—") },
+              { key: "price", header: "Reference price", numeric: true, render: (i) => (i.refPriceMinor ? fmtMinor(i.refPriceMinor, i.currency) : "—") },
             ]}
             empty={<Empty title="Catalog is empty" hint="Uncategorised POs are flagged as maverick spend." />} />
 
@@ -202,7 +204,7 @@ export default function GovernanceClient() {
           <h2 style={{ marginTop: 20 }}>Audit trail</h2>
           <div className="toolbar" role="search">
             <label>Filter by action<input aria-label="Filter audit by action" value={action} onChange={(e) => setAction(e.target.value.toUpperCase())} placeholder="RFQ_AWARDED" /></label>
-            <button className="ghost" onClick={() => load("")}>Apply</button>
+            <button className="ghost" onClick={() => { setStack([]); void load(""); }}>Apply</button>
           </div>
           <DataTable caption="Audit event trail" rows={events} rowKey={(e) => e.id} columns={evCols}
             empty={<Empty title="No audit events match" hint="Every write in this tenant lands here, hash-chained." />} />

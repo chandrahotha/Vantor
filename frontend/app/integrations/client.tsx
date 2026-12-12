@@ -103,7 +103,7 @@ export default function Integrations() {
           <p>Connect other systems to VANTOR, and see what has been delivered to them.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <div className="cards">
             <div className="card"><div className="k">Adapters available</div><div className="v mono">{types.length}</div></div>

@@ -235,7 +235,10 @@ def decide_approval(approval_id: str, payload: DecideIn, request: Request, actor
     from ..models.purchase import Approval
     from ..services.purchase import PurchaseError, decide_approval as _decide
 
-    row = db.execute(select(Approval).where(Approval.tenant_id == actor.tenant_id, Approval.id == approval_id)).scalar_one_or_none()
+    # Locked like the purchase decision path: two concurrent decisions would
+    # otherwise both read `requested`, both pass the check in `_decide`, and
+    # last-write-wins the status while writing two audit events.
+    row = db.execute(select(Approval).where(Approval.tenant_id == actor.tenant_id, Approval.id == approval_id).with_for_update()).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Approval not found")
     if not row.resource.startswith("ai:"):
@@ -355,9 +358,17 @@ def _audit(record_event, session_factory, tenant: str, sub: str, rid: str,
                             "chars": len(answer)},
                      source="api", created_by=sub)
         db.commit()
-    except Exception:
+    except Exception as exc:
         if db is not None:
             db.rollback()
+        # Swallowing is right here — the caller is reading a live stream and an
+        # audit failure must not cut it off. Silence is not: this is the record of
+        # that an AI answer was produced at all, and the runbook's AI-incident
+        # procedure points at exactly this trail. Without a signal, a deployment
+        # can lose every streamed audit row and only find out during a review.
+        from ..core.observe import record_degradation
+
+        record_degradation("ai_audit", "stream_audit_write_failed", tenant=tenant, exc=exc)
     finally:
         if db is not None:
             db.close()

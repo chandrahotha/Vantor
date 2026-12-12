@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, Button, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, FilterBar, LiveRegion, Money, Pager, Segmented, useBoot, useToast, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey } from "../../lib/api";
+import { api, fetchAll, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Rfq = { id: string; code: string; title: string; status: string; currency: string; lineCount?: number };
 type Comp = { quoteId: string; supplierId: string; supplierName: string; status: string; currency: string; totalMinor: number; lineCount: number };
@@ -21,10 +21,10 @@ type OptimizerResult = {
  *  an action the API will reject. The server remains the authority. */
 const NEXT_STATUS: Record<string, string[]> = {
   draft: ["sent"],
-  sent: ["response"],
-  response: ["evaluated"],
-  evaluated: ["awarded"],
-  awarded: [],
+  sent: ["response", "closed"],
+  response: ["evaluated", "closed"],
+  evaluated: ["awarded", "closed"],
+  awarded: ["closed"],
   closed: [],
 };
 
@@ -38,6 +38,7 @@ const TRANSITION: Record<string, { label: string; hint: string }> = {
   response: { label: "Open for responses", hint: "quotes can now be recorded" },
   evaluated: { label: "Mark evaluated", hint: "unlocks the Award action" },
   awarded: { label: "Close as awarded", hint: "locks the RFQ" },
+  closed: { label: "Close RFQ", hint: "ends it without further quotes" },
 };
 
 const STATUS_TONE: Record<string, "ok" | "warn" | "bad" | "info" | undefined> = {
@@ -83,7 +84,10 @@ export default function Rfqs() {
   const [form, setForm] = useState({ code: "", title: "", currency: "INR", description: "", quantity: "1", uom: "each" });
 
   // --- quote form ------------------------------------------------------------
-  const [quote, setQuote] = useState({ supplierId: "", unitPrice: "", quantity: "" });
+  // The server prices a quote line by line: every line must name a real RFQ
+  // line and repeats its exact quantity. A single price/qty pair could only
+  // ever describe the first line, so each line gets its own price input.
+  const [quote, setQuote] = useState<{ supplierId: string; prices: Record<string, string> }>({ supplierId: "", prices: {} });
 
   const load = useCallback(async (cur: string, search = "", status = "") => {
     const params = new URLSearchParams({ limit: "15", cursor: cur });
@@ -94,8 +98,8 @@ export default function Rfqs() {
     setMore(!!r.pagination?.hasMore);
     setNextCursor(r.pagination?.nextCursor || "");
     setCursor(cur);
-    const s = await api<Supplier[]>("/api/v1/suppliers?limit=100&sort=name&order=asc");
-    setSuppliers(s.data || []);
+    const s = await fetchAll<Supplier>("/api/v1/suppliers?sort=name&order=asc");
+    setSuppliers(s);
   }, []);
 
   const { state, error, reload } = useBoot(() => load(""));
@@ -118,6 +122,7 @@ export default function Rfqs() {
       });
       setForm({ code: "", title: "", currency: form.currency, description: "", quantity: "1", uom: "each" });
       setNote(`RFQ ${form.code.toUpperCase()} created.`);
+      setStack([]);
       await load("");
     });
   }
@@ -129,7 +134,7 @@ export default function Rfqs() {
         api<Rfq & { lines: RfqLine[] }>(`/api/v1/rfqs/${r.id}`),
       ]);
         setSel({ rfq: r, comp: c.data || [], lines: d.data?.lines || [], currency: d.data?.currency || r.currency || "" });
-        setQuote({ supplierId: "", unitPrice: "", quantity: String(d.data?.lines?.[0]?.quantity ?? 1) });
+        setQuote({ supplierId: "", prices: {} });
         // Drop any previous proposal: a plan computed for another RFQ must never
         // be shown against this one.
         setPlan(null);
@@ -148,6 +153,15 @@ export default function Rfqs() {
 
   async function submitQuote() {
     if (!sel) return;
+    const lines = sel.lines.map((l) => ({
+      rfq_line_id: l.id,
+      unit_price_minor: toMinor(quote.prices[l.id], sel?.currency),
+      quantity: l.quantity,
+    }));
+    if (lines.length === 0 || lines.some((l) => !Number.isFinite(l.unit_price_minor) || l.unit_price_minor <= 0)) {
+      setErr("Enter a positive unit price for every RFQ line.");
+      return;
+    }
     await act("quote", async () => {
       await api(`/api/v1/rfqs/${sel.rfq.id}/quotes`, {
         method: "POST",
@@ -155,11 +169,11 @@ export default function Rfqs() {
         body: JSON.stringify({
           supplier_id: quote.supplierId,
           currency: sel.currency,
-          lines: [{ unit_price_minor: Math.round(Number(quote.unitPrice) * 100), quantity: Number(quote.quantity) }],
+          lines,
         }),
       });
       setNote(`Quote recorded for ${sel.rfq.code}.`);
-      setQuote((q) => ({ ...q, unitPrice: "" }));
+      setQuote((q) => ({ ...q, prices: {} }));
       await open(sel.rfq, false);
     });
   }
@@ -240,7 +254,7 @@ export default function Rfqs() {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New RFQ</summary>
@@ -404,7 +418,7 @@ export default function Rfqs() {
             empty={<Empty title="No quotes yet" hint="Quotes returned by suppliers are recorded here so they can be compared side by side. Add the first one in the form below." />}
           />
 
-          {sel.rfq.status !== "awarded" ? (
+          {["sent", "response"].includes(sel.rfq.status) ? (
             <div className="toolbar" style={{ marginTop: 12 }}>
               <label>Supplier
                 <select aria-label="Quote supplier" value={quote.supplierId} onChange={(e) => setQuote({ ...quote, supplierId: e.target.value })}>
@@ -412,13 +426,19 @@ export default function Rfqs() {
                   {suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
                 </select>
               </label>
-              <label>Unit price ({sel.currency || "ccy"})
-                <input aria-label="Unit price" inputMode="decimal" value={quote.unitPrice} onChange={(e) => setQuote({ ...quote, unitPrice: e.target.value })} placeholder="12.50" size={8} />
-              </label>
-              <label>Qty
-                <input aria-label="Quote quantity" inputMode="numeric" value={quote.quantity} onChange={(e) => setQuote({ ...quote, quantity: e.target.value })} size={5} />
-              </label>
-              <Button onClick={submitQuote} loading={busy === "quote"} disabled={busy !== "" || !quote.supplierId || !quote.unitPrice || !quote.quantity}>
+              {sel.lines.map((l) => (
+                <label key={l.id}>Line {l.lineNo} · {l.quantity} {l.uom} ({sel.currency || "ccy"})
+                  <input
+                    aria-label={`Unit price for line ${l.lineNo}`}
+                    inputMode="decimal"
+                    placeholder="12.50"
+                    size={8}
+                    value={quote.prices[l.id] || ""}
+                    onChange={(e) => setQuote({ ...quote, prices: { ...quote.prices, [l.id]: e.target.value } })}
+                  />
+                </label>
+              ))}
+              <Button onClick={submitQuote} loading={busy === "quote"} disabled={busy !== "" || !quote.supplierId || sel.lines.length === 0 || sel.lines.some((l) => !(Number(quote.prices[l.id]) > 0))}>
                 Record quote
               </Button>
             </div>

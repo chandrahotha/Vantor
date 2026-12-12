@@ -140,6 +140,11 @@ def evaluate(*, contract: dict, po: dict, invoice: dict,
         cell("prices", "fail", "invoice lines do not map onto PO lines")
     else:
         bad_qty: list[str] = []
+        # Quantities already counted on *this* invoice. Without this, two lines
+        # citing the same PO line were each checked against the same prior
+        # total, so a supplier could bill one line twice on one invoice and stay
+        # inside the received quantity both times.
+        seen: dict[str, int] = {}
         for p, il in pairs:
             line_id = str(p.get("po_line_id", ""))
             qty = int(il.get("quantity", 0) or 0)
@@ -163,9 +168,10 @@ def evaluate(*, contract: dict, po: dict, invoice: dict,
             # skipped, exactly as its own docstring records.
             if received_quantities is not None:
                 got = int(recv or 0)
-                approved_so_far = int(prior_approved.get(line_id, 0) or 0)
+                approved_so_far = int(prior_approved.get(line_id, 0) or 0) + seen.get(line_id, 0)
                 if approved_so_far + qty > got:
                     why.append(f"cumulative invoiced {approved_so_far}+{qty} > received {got}")
+            seen[line_id] = seen.get(line_id, 0) + qty
             if why:
                 bad_qty.append(f"{line_id}: " + "; ".join(why))
         cell("quantities", "fail" if bad_qty else "pass",

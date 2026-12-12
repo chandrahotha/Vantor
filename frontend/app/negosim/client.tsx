@@ -2,7 +2,7 @@
 import { useCallback, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, DataTable, Empty, ErrorBox, LiveRegion, Money, useBoot, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey } from "../../lib/api";
+import { api, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Round = {
   round: number;
@@ -53,21 +53,46 @@ export default function NegoSim() {
       return;
     }
 
+    const maxRounds = Number(form.maxRounds);
+    if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 10) {
+      setErr("Max rounds must be a whole number from 1 to 10.");
+      setBusy(false);
+      return;
+    }
+    const concessionBp = Number(form.concessionBp);
+    if (!Number.isInteger(concessionBp) || concessionBp < 1 || concessionBp > 10000) {
+      setErr("Concession must be 1–10000 basis points (0.01%–100%).");
+      setBusy(false);
+      return;
+    }
+
     try {
-      const offers = form.offers.split(/\n+/).map((s) => s.trim()).filter(Boolean).map((v) => Math.round(Number(v) * 100));
-      if (offers.length === 0) {
+      const rawOffers = form.offers.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+      const parsedOffers = rawOffers.map(Number);
+      if (parsedOffers.length === 0) {
         setErr("Please provide at least one buyer offer.");
         setBusy(false);
         return;
       }
+      if (parsedOffers.length > 10) {
+        setErr("At most 10 buyer offers can be simulated.");
+        setBusy(false);
+        return;
+      }
+      if (parsedOffers.some((v) => !Number.isFinite(v) || v <= 0)) {
+        setErr("Every buyer offer must be a positive number.");
+        setBusy(false);
+        return;
+      }
+      const offers = parsedOffers.map((v) => toMinor(v, form.currency));
       const r = await api<SimResult>("/api/v1/ai/negotiate", {
         method: "POST", idemKey: newIdemKey(),
         body: JSON.stringify({
-          list_price_minor: Math.round(Number(form.listPrice) * 100),
-          walk_away_minor: Math.round(Number(form.walkAway) * 100),
+          list_price_minor: toMinor(form.listPrice, form.currency),
+          walk_away_minor: toMinor(form.walkAway, form.currency),
           buyer_offers_minor: offers,
-          max_rounds: Number(form.maxRounds),
-          concession_bp: Number(form.concessionBp),
+          max_rounds: maxRounds,
+          concession_bp: concessionBp,
         }),
       });
       setOut(r.data);
@@ -95,15 +120,15 @@ export default function NegoSim() {
           <p>Rehearse a price negotiation before you have it. Nothing here touches real procurement data.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}</LiveRegion>
 
       <div className="panel">
             <div className="toolbar">
               <label>Currency<input aria-label="Currency" size={5} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} /></label>
               <label>Supplier list price<input aria-label="List price" inputMode="decimal" value={form.listPrice} onChange={(e) => setForm({ ...form, listPrice: e.target.value })} /></label>
               <label>Supplier walk-away floor<input aria-label="Walk-away price" inputMode="decimal" value={form.walkAway} onChange={(e) => setForm({ ...form, walkAway: e.target.value })} /></label>
-              <label>Max rounds<input aria-label="Max rounds" inputMode="numeric" size={4} value={form.maxRounds} onChange={(e) => setForm({ ...form, maxRounds: e.target.value })} /></label>
-              <label>Concession % (bp)<input aria-label="Concession basis points" inputMode="numeric" size={6} value={form.concessionBp} onChange={(e) => setForm({ ...form, concessionBp: e.target.value })} /></label>
+              <label>Max rounds (1–10)<input aria-label="Max rounds" inputMode="numeric" min={1} max={10} size={4} value={form.maxRounds} onChange={(e) => setForm({ ...form, maxRounds: e.target.value })} /></label>
+              <label>Concession (bp, 1–10000)<input aria-label="Concession basis points" inputMode="numeric" min={1} max={10000} size={6} value={form.concessionBp} onChange={(e) => setForm({ ...form, concessionBp: e.target.value })} /></label>
             </div>
             <label style={{ display: "flex", flexDirection: "column", fontSize: 12, color: "var(--muted)" }}>
               Your buyer offers (one per line, lowest first)

@@ -2,12 +2,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import CommandPalette from "./CommandPalette";
 import { ConfirmDialog } from "./ui";
 import { toggleTheme } from "./ThemeInit";
 import { api } from "../lib/api";
 import { getSession, logout, signIn, subscribeSession, type Session } from "../lib/auth";
+import { useTenantBrandOverride } from "../lib/useTenantBrandOverride";
 
 const NAV: { section?: string; items: [icon: string, label: string, href: string][] }[] = [
   {
@@ -115,6 +116,9 @@ function ThemeToggle() {
 }
 
 export default function Shell({ children, user }: { children: ReactNode; user?: { name: string; tenant: string } }) {
+  // One mount for the whole app: the tenant brand override must be in place on
+  // every screen, not only where the palette switcher happens to render.
+  useTenantBrandOverride();
   const path = usePathname();
   const base = path.split("?")[0];
   const [session, setSessionState] = useState<Session | null>(() => getSession());
@@ -127,6 +131,14 @@ export default function Shell({ children, user }: { children: ReactNode; user?: 
   // so this state is inert on a desktop and needs no media-query listener.
   const [navOpen, setNavOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  // The shortcut works on every platform, but the hint should name the key the
+  // user actually has. A client-only read through useSyncExternalStore keeps
+  // the server markup (which cannot know the platform) and hydration honest.
+  const isMac = useSyncExternalStore(
+    () => () => {},
+    () => /Mac|iPhone|iPad|iPod/.test(navigator.userAgent),
+    () => false,
+  );
 
   // Escape closes it and returns focus to the control that opened it — a panel
   // that traps a keyboard user is worse than no panel.
@@ -157,6 +169,18 @@ export default function Shell({ children, user }: { children: ReactNode; user?: 
       ) : null}
 
       <nav id="primary-nav" className="side" aria-label="Primary" data-open={navOpen ? "true" : "false"}>
+        {/* A drawer with no visible close control is a trap on touch: the
+            toggle sits under the panel and the only way out is the unmarked
+            scrim or Escape, which a phone does not have. The button is hidden
+            on desktop, where the sidebar never closes. */}
+        <button
+          type="button"
+          className="nav-close"
+          aria-label="Close navigation menu"
+          onClick={() => { setNavOpen(false); toggleRef.current?.focus(); }}
+        >
+          <span aria-hidden="true">✕</span>
+        </button>
         <div className="brand brand-logo-full">
           {/* `unoptimized`: this is a fixed-size brand mark, already shipped at
               exactly 2x its painted size, so the optimizer has nothing to gain
@@ -243,9 +267,6 @@ export default function Shell({ children, user }: { children: ReactNode; user?: 
             </div>
           )}
           <div className="foot-links" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-            <a href="https://vantor-os.vercel.app/" target="_blank" rel="noreferrer" style={{ color: "var(--primary, #3b82f6)", fontWeight: 600 }}>
-              ▲ vantor-os.vercel.app
-            </a>
             <a href="https://github.com/chandrahotha/Vantor" target="_blank" rel="noreferrer">
               Source · Apache-2.0
             </a>
@@ -294,7 +315,7 @@ export default function Shell({ children, user }: { children: ReactNode; user?: 
           >
             <span aria-hidden="true">⌕</span>
             <span className="search-trigger-label">Search or command</span>
-            <kbd>Ctrl</kbd><kbd>K</kbd>
+            <kbd>{isMac ? "⌘" : "Ctrl"}</kbd><kbd>K</kbd>
           </button>
           <ThemeToggle />
         </div>
@@ -308,7 +329,7 @@ export default function Shell({ children, user }: { children: ReactNode; user?: 
         title="Sign out of VANTOR?"
         confirmLabel="Sign out"
         onCancel={() => setConfirmSignOut(false)}
-        onConfirm={() => { setConfirmSignOut(false); logout(); }}
+        onConfirm={() => { setConfirmSignOut(false); void logout(); }}
         body={
           <>
             You will be returned to the identity provider. Anything typed into a form

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, DataTable, Empty, ErrorBox, LiveRegion, useBoot, type Column } from "../../components/ui";
-import { api } from "../../lib/api";
+import { api, fmtDateTime } from "../../lib/api";
 
 type Notif = { id: string; kind: string; title: string; body: string; link: string; read: boolean; createdAt: string };
 
@@ -73,7 +73,7 @@ export default function Notifications() {
         </>
       ),
     },
-    { key: "when", header: "When", render: (n) => <span className="mono" style={{ fontSize: 12 }}>{n.createdAt ? new Date(n.createdAt).toLocaleString() : "—"}</span> },
+    { key: "when", header: "When", render: (n) => <span className="mono" style={{ fontSize: 12 }}>{n.createdAt ? fmtDateTime(n.createdAt) : "—"}</span> },
     {
       key: "act", header: "", render: (n) =>
         n.read ? (
@@ -96,7 +96,7 @@ export default function Notifications() {
           <p>Awards, approvals, expiries and price anomalies, newest first. The feed refreshes every 30 seconds.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}</LiveRegion>
 
       <div className="toolbar">
         <button className="ghost" onClick={() => setFilterAndLoad("all")} aria-pressed={filter === "all"}>All</button>

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, LiveRegion, Money, Pager, useBoot, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey } from "../../lib/api";
+import { api, fetchAll, fmtMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type Contract = { id: string; code: string; title: string; status: string; endDate: string; valueMinor: number; currency: string; supplierId: string; supplierName?: string };
 type Obligation = { id: string; title: string; status: string; dueDate: string; owner: string };
@@ -73,13 +73,13 @@ export default function ContractsPage() {
   const load = useCallback(async (cur: string) => {
     const [c, s] = await Promise.all([
       api<Contract[]>(`/api/v1/contracts?limit=15&cursor=${encodeURIComponent(cur)}`),
-      api<Supplier[]>("/api/v1/suppliers?limit=100&sort=name&order=asc"),
+      fetchAll<Supplier>("/api/v1/suppliers?sort=name&order=asc"),
     ]);
     setRows(c.data || []);
     setMore(!!c.pagination?.hasMore);
     setNextCursor(c.pagination?.nextCursor || "");
     setCursor(cur);
-    setSuppliers(s.data || []);
+    setSuppliers(s);
   }, []);
 
   const { state, error, reload } = useBoot(() => load(""));
@@ -95,12 +95,13 @@ export default function ContractsPage() {
       method: "POST", idemKey: newIdemKey(),
       body: JSON.stringify({
         code: form.code, title: form.title, supplier_id: form.supplierId || "",
-        value_minor: Math.round(Number(form.value || 0) * 100), currency: form.currency,
+        value_minor: toMinor(form.value || 0, form.currency), currency: form.currency,
         start_date: form.start, end_date: form.end,
       }),
     });
     setNote(`Contract ${form.code.toUpperCase()} created.`);
     setForm({ code: "", title: "", supplierId: "", value: "", currency: "INR", start: "", end: "" });
+    setStack([]);
     await load("");
   });
 
@@ -179,7 +180,7 @@ export default function ContractsPage() {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New contract</summary>

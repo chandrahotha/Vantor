@@ -366,10 +366,11 @@ def decide_approval_endpoint(aid: str, payload: DecideIn, request: Request, acto
     endpoint.
     """
     _write(actor)
-    # Locked, like every other decision path: two concurrent decisions of the
-    # same approval would otherwise both read `requested`, both pass, and
-    # last-write-wins the state while writing two audit events for one decision.
-    row = db.execute(select(Approval).where(Approval.tenant_id == actor.tenant_id, Approval.id == aid).with_for_update()).scalar_one_or_none()
+    # Read the row unlocked first only to learn what it points at. The locks are
+    # then taken parent-first (PO, then approval), the same order as
+    # `/purchase-orders/{id}/approve`; locking the approval first here deadlocked
+    # against that route when both touched the same PO.
+    row = db.execute(select(Approval).where(Approval.tenant_id == actor.tenant_id, Approval.id == aid)).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Approval not found")
     if row.resource.startswith("ai:"):
@@ -384,7 +385,9 @@ def decide_approval_endpoint(aid: str, payload: DecideIn, request: Request, acto
         # The same hard budget gate the direct route applies before any approval
         # lands. No category => no budget gate applies ("" was the old sentinel
         # — 0018 moved to NULL).
-        if po.category_id:
+        # Only an approval spends budget: rejecting an over-budget PO must stay
+        # possible, or the approver is forced to leave it pending.
+        if po.category_id and payload.approve:
             from ..routers.catalog import check_budget as _check_budget
 
             _check_budget(db, tenant_id=actor.tenant_id, category_id=po.category_id,
@@ -400,6 +403,11 @@ def decide_approval_endpoint(aid: str, payload: DecideIn, request: Request, acto
             raise HTTPException(status_code=422, detail={
                 "code": "APPROVAL_TIER_ORDER",
                 "message": f"Tier {step.tier} is outstanding and must be decided first"})
+    # Now the approval row itself, after its parent: the lock order is fixed and
+    # the decision reads the row as it is at decision time.
+    row = db.execute(select(Approval).where(Approval.tenant_id == actor.tenant_id, Approval.id == aid).with_for_update()).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Approval not found")
     try:
         new_status = decide_approval(db, tenant_id=actor.tenant_id, approver_sub=actor.sub,
                                      approver_roles=set(actor.roles or ()), approval=row,
@@ -613,7 +621,7 @@ def cancel_po(pid: str, payload: CancelIn, request: Request, actor: Actor = Depe
     po = db.execute(select(PurchaseOrder).where(PurchaseOrder.tenant_id == actor.tenant_id, PurchaseOrder.id == pid).with_for_update()).scalar_one_or_none()
     if po is None:
         raise HTTPException(status_code=404, detail="PO not found")
-    if po.status not in PO_FLOW.get(po.status, set()):
+    if "cancelled" not in PO_FLOW.get(po.status, set()):
         raise HTTPException(status_code=422, detail={"code": "PO_TRANSITION_INVALID",
                                                      "message": f"A {po.status} purchase order cannot be cancelled",
                                                      "details": {"allowed": sorted(PO_FLOW.get(po.status, set()))}})
@@ -641,7 +649,7 @@ def close_po(pid: str, payload: CancelIn, request: Request, actor: Actor = Depen
     po = db.execute(select(PurchaseOrder).where(PurchaseOrder.tenant_id == actor.tenant_id, PurchaseOrder.id == pid).with_for_update()).scalar_one_or_none()
     if po is None:
         raise HTTPException(status_code=404, detail="PO not found")
-    if po.status not in PO_FLOW.get(po.status, set()):
+    if "closed" not in PO_FLOW.get(po.status, set()):
         raise HTTPException(status_code=422, detail={"code": "PO_TRANSITION_INVALID",
                                                      "message": f"A {po.status} purchase order cannot be closed",
                                                      "details": {"allowed": sorted(PO_FLOW.get(po.status, set()))}})
@@ -923,6 +931,7 @@ def list_pos(request: Request, actor: Actor = Depends(get_actor), db: Session = 
     has_more, rows = len(rows) > limit, rows[:limit]
     names = supplier_names(db, actor.tenant_id, {p.supplier_id for p in rows})
     data = [{"id": p.id, "code": p.code, "status": p.status, "totalMinor": p.total_minor,
+             "currency": p.currency,
              "supplierId": p.supplier_id, "supplierName": names.get(p.supplier_id, "")} for p in rows]
     return envelope(data, {"limit": limit, "nextCursor": rows[-1].id if has_more and rows else "", "hasMore": has_more}, getattr(request.state, "request_id", ""))
 

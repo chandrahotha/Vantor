@@ -45,6 +45,21 @@ export default function SuppliersClient() {
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const highlight = deepLink && dismissedFor !== deepLink ? deepLink : "";
 
+  // The palette can link to a supplier that is not on the loaded page (the list
+  // is paginated and sorted by created_at), so fetch the highlighted one by id
+  // and prepend it instead of silently doing nothing.
+  useEffect(() => {
+    if (!deepLink || rows.some((r) => r.id === deepLink)) return;
+    let cancelled = false;
+    api<Supplier>(`/api/v1/suppliers/${deepLink}`)
+      .then((r) => {
+        if (cancelled || !r.data) return;
+        setRows((prev) => (prev.some((p) => p.id === r.data.id) ? prev : [r.data, ...prev]));
+      })
+      .catch(() => { /* unknown id: keep the list as-is */ });
+    return () => { cancelled = true; };
+  }, [deepLink, rows]);
+
   useEffect(() => {
     if (!highlight || rows.length === 0) return;
     const el = rowRefs.current[highlight];
@@ -71,6 +86,7 @@ export default function SuppliersClient() {
       // flow is on the supplier's own page, which is one click away.
       setNote(`${code} created as a draft. Open it to record certifications and submit it for qualification.`);
       setForm({ code: "", name: "", country: "", currency: "INR" });
+      setStack([]);
       await load("", search, sort, order);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Create failed");
@@ -112,7 +128,7 @@ export default function SuppliersClient() {
           <p>Every supplier you can buy from. Open one to score it, record certifications, or qualify it.</p>
         </div>
       </div>
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New supplier</summary>

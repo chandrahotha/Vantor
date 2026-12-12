@@ -143,7 +143,16 @@ def _sniff_container(head: bytes, data: bytes | None) -> str:
     try:
         with zipfile.ZipFile(io.BytesIO(source)) as zf:
             names = set(zf.namelist())
-    except Exception:
+    except Exception as exc:
+        # Still classified as a zip: `PK` is the only positive evidence available,
+        # and re-routing a corrupt archive here would change validation behaviour
+        # for a symptom that is not the classifier's to decide. What must not
+        # happen is silence — a truncated upload that reads as a plain zip is the
+        # story behind "the extractor found nothing in a file that clearly has
+        # content", and this is the only place that knows it happened.
+        from ..core.observe import record_degradation
+
+        record_degradation("document_type", "archive_unreadable_despite_pk_header", exc=exc)
         return "zip"
     if "word/document.xml" in names:
         return "ooxml-docx"
@@ -401,11 +410,17 @@ class ObjectStorage(StorageDriver):
         date_stamp = now.strftime("%Y%m%d")
         payload_hash = _h.sha256(payload).hexdigest()
         host = self.endpoint.split("://", 1)[-1]
-        canonical = "\n".join([
-            method, f"/{self.bucket}/{self.prefix + key}" if self.prefix else f"/{self.bucket}/{key}",
-            "", host, "", f"x-amz-content-sha256:{payload_hash}",
-            f"x-amz-date:{amz_date}", "", f"x-amz-content-sha256:{payload_hash}",
-        ])
+        uri = f"/{self.bucket}/{self.prefix + key}" if self.prefix else f"/{self.bucket}/{key}"
+        # SigV4 canonical request: method, URI, query, canonical headers (each
+        # `name:value` followed by a newline), SignedHeaders, payload hash. The
+        # previous version omitted the header names, inserted a blank line, and
+        # put the payload hash where SignedHeaders belongs, so every request to
+        # a real S3-compatible store failed with SignatureDoesNotMatch.
+        canonical_headers = (f"host:{host}\n"
+                             f"x-amz-content-sha256:{payload_hash}\n"
+                             f"x-amz-date:{amz_date}\n")
+        signed_headers = "host;x-amz-content-sha256;x-amz-date"
+        canonical = "\n".join([method, uri, "", canonical_headers, signed_headers, payload_hash])
         scope = f"{date_stamp}/{self.region}/s3/aws4_request"
         to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope,
                              _h.sha256(canonical.encode()).hexdigest()])

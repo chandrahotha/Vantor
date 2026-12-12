@@ -97,8 +97,9 @@ def test_rfq_quote_award_flow(client):
     assert q1.json()["data"]["totalMinor"] == 50000 * 100 + 90000 * 50
     q2 = c.post(f"/api/v1/rfqs/{rfq}/quotes", json={"supplier_id": s2, "lines": [{"rfq_line_id": l1, "unit_price_minor": 40000, "quantity": 100}, {"rfq_line_id": l2, "unit_price_minor": 80000, "quantity": 50}]}, headers=h)
     assert q2.status_code == 201
-    # duplicate quote per supplier rejected
-    assert c.post(f"/api/v1/rfqs/{rfq}/quotes", json={"supplier_id": s1, "lines": [{"rfq_line_id": l1, "unit_price_minor": 1, "quantity": 1}]}, headers=h).status_code == 409
+    # duplicate quote per supplier rejected (quantity matches the RFQ line so the
+    # line checks pass and the duplicate-supplier constraint is what fires)
+    assert c.post(f"/api/v1/rfqs/{rfq}/quotes", json={"supplier_id": s1, "lines": [{"rfq_line_id": l1, "unit_price_minor": 1, "quantity": 100}]}, headers=h).status_code == 409
     # comparison sorted cheapest first with real totals
     comp = c.get(f"/api/v1/rfqs/{rfq}/comparison", headers=h).json()["data"]
     assert comp[0]["supplierId"] == s2 and comp[1]["supplierId"] == s1

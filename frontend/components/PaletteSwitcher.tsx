@@ -21,7 +21,7 @@
  */
 
 import { PALETTES, paletteByKey, setPalette, usePalette, type PaletteKey } from "../lib/palette";
-import { useTenantBrandOverride } from "../lib/useTenantBrandOverride";
+import { useTenantBrandColors } from "../lib/useTenantBrandOverride";
 
 function PaletteCard({
   palette,
@@ -141,7 +141,7 @@ function PaletteCard({
 
 export default function PaletteSwitcher() {
   const active = usePalette();
-  const brand = useTenantBrandOverride();
+  const brand = useTenantBrandColors();
 
   return (
     <div className="panel" data-palette-switcher="true">

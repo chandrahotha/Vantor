@@ -299,11 +299,22 @@ def submit_quote(rfq_id: str, payload: QuoteIn, request: Request, actor: Actor =
             "code": "SUPPLIER_NOT_QUALIFIED",
             "message": "Supplier holds no approved qualification and may not bid",
             "details": {"supplierId": sup.id}})
+    # Currency is a whole-quote property; check it before per-line validation so
+    # a USD quote on an INR RFQ is reported as such.
+    quote_currency = (payload.currency or r.currency).strip().upper()
+    if quote_currency != (r.currency or "").strip().upper():
+        raise HTTPException(status_code=422, detail={
+            "code": "QUOTE_CURRENCY_MISMATCH",
+            "message": f"A quote on this RFQ must be in {r.currency}, not {quote_currency}",
+            "details": {"rfqCurrency": r.currency, "quoteCurrency": quote_currency},
+        })
     # A quote line must point at a line of *this* RFQ. Unvalidated, a quote could
     # cite an arbitrary (or another tenant's) rfq_line id, and since award totals
     # and savings are derived from these lines, that poisons the money chain.
-    rfq_line_ids = [ln.id for ln in db.execute(select(RfqLine).where(
-        RfqLine.tenant_id == actor.tenant_id, RfqLine.rfq_id == rfq_id)).scalars()]
+    rfq_lines = {ln.id: ln for ln in db.execute(select(RfqLine).where(
+        RfqLine.tenant_id == actor.tenant_id, RfqLine.rfq_id == rfq_id)).scalars()}
+    rfq_line_ids = set(rfq_lines)
+    seen_line_ids: set[str] = set()
     for ln in payload.lines:
         # VNT-020/VNT-021. `rfq_line_id` used to be optional (`if ... and not in`),
         # and `QuoteLine.rfq_line_id` defaults to "". A quote could therefore be
@@ -318,13 +329,24 @@ def submit_quote(rfq_id: str, payload: QuoteIn, request: Request, actor: Actor =
                 "message": "every lines[].rfq_line_id is required and must reference a line of this RFQ",
                 "details": {"rfqLineId": ln.rfq_line_id, "rfqId": rfq_id},
             })
-    quote_currency = (payload.currency or r.currency).strip().upper()
-    if quote_currency != (r.currency or "").strip().upper():
-        raise HTTPException(status_code=422, detail={
-            "code": "QUOTE_CURRENCY_MISMATCH",
-            "message": f"A quote on this RFQ must be in {r.currency}, not {quote_currency}",
-            "details": {"rfqCurrency": r.currency, "quoteCurrency": quote_currency},
-        })
+        line_id = (ln.rfq_line_id or "").strip()
+        if line_id in seen_line_ids:
+            raise HTTPException(status_code=422, detail={
+                "code": "QUOTE_LINE_DUPLICATE",
+                "message": "each RFQ line may be quoted at most once per quote",
+                "details": {"rfqLineId": line_id, "rfqId": rfq_id},
+            })
+        seen_line_ids.add(line_id)
+        # A quote for a different quantity is not comparable with the others:
+        # the award total and the savings baseline both sum line totals, so a
+        # one-unit quote could out-rank a full-quantity bid and fabricate savings.
+        ordered_qty = int(rfq_lines[line_id].quantity or 0)
+        if int(ln.quantity) != ordered_qty:
+            raise HTTPException(status_code=422, detail={
+                "code": "QUOTE_LINE_QUANTITY",
+                "message": f"a quote line must match the RFQ line quantity ({ordered_qty})",
+                "details": {"rfqLineId": line_id, "rfqQuantity": ordered_qty, "quotedQuantity": ln.quantity},
+            })
     q = Quote(tenant_id=actor.tenant_id, created_by=actor.sub, updated_by=actor.sub, rfq_id=rfq_id,
               supplier_id=payload.supplier_id, status="submitted", currency=quote_currency)
     db.add(q)
@@ -408,6 +430,18 @@ def award(rfq_id: str, payload: AwardIn, request: Request, actor: Actor = Depend
         raise HTTPException(status_code=422, detail="Only an evaluated quote can be awarded")
     # Server-computed total from lines (never trust client).
     lines = list(db.execute(select(QuoteLine).where(QuoteLine.tenant_id == actor.tenant_id, QuoteLine.quote_id == q.id)).scalars())
+    # The winning quote must price every RFQ line, or its total is not the same
+    # scope as the competing totals it was ranked against (and the savings
+    # figure derived from them is fabricated).
+    rfq_line_ids = {ln.id for ln in db.execute(select(RfqLine).where(
+        RfqLine.tenant_id == actor.tenant_id, RfqLine.rfq_id == rfq_id)).scalars()}
+    missing = sorted(rfq_line_ids - {l.rfq_line_id for l in lines})
+    if missing:
+        raise HTTPException(status_code=422, detail={
+            "code": "QUOTE_INCOMPLETE",
+            "message": "The quote must price every RFQ line to be awarded",
+            "details": {"missingRfqLineIds": missing},
+        })
     server_total = sum(l.line_total_minor for l in lines)
     # Savings baseline, captured BEFORE any status is flipped below, in one
     # grouped query. It used to be computed after rejecting the losers and by

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "../../components/Shell";
 import { AuthScreen, Badge, ConfirmDialog, DataTable, Empty, EntityLink, ErrorBox, LiveRegion, Money, Pager, useBoot, type Column } from "../../components/ui";
-import { api, fmtMinor, newIdemKey } from "../../lib/api";
+import { api, fetchAll, fmtMinor, fromMinor, newIdemKey, toMinor } from "../../lib/api";
 
 type PO = { id: string; code: string; status: string; totalMinor: number; currency: string; supplierId: string; supplierName?: string };
 type POLine = { id: string; lineNo: number; description: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number };
@@ -44,6 +44,15 @@ const PO_ACTIONS: Record<string, { key: string; label: string; path?: string; co
   // step is legible from the list.
   sent: [{ key: "receipt", label: "Receive goods" }],
   received: [{ key: "invoice", label: "Record invoice" }],
+  // An invoiced order is finished commercially; closing it is the last
+  // lifecycle step and used to be unreachable from the UI, leaving orders
+  // stuck in `invoiced` forever.
+  invoiced: [{
+    key: "close",
+    label: "Close PO",
+    path: "close",
+    confirm: "Closing ends this purchase order's lifecycle. It stays on record with its invoices and audit trail, but no further receipts or invoices can be added.",
+  }],
   closed: [],
 };
 
@@ -66,7 +75,9 @@ export function OrdersPage() {
   const [busy, setBusy] = useState("");
 
   const [form, setForm] = useState({ code: "", supplierId: "", requisitionId: "", currency: "INR", description: "", quantity: "1", unitPrice: "" });
-  const [invoice, setInvoice] = useState({ code: "", quantity: "", unitPrice: "" });
+  // One quantity/price pair per PO line: a multi-line order invoiced from a
+  // single pair used to record the first line's figures on every line.
+  const [invoice, setInvoice] = useState<{ code: string; lines: Record<string, { quantity: string; unitPrice: string }> }>({ code: "", lines: {} });
   // Rejecting an invoice needs a written reason (the API refuses one without
   // it) and paying one needs a payment reference, so like the approvals queue
   // this is a per-row box that only appears while one of those is being typed.
@@ -93,18 +104,18 @@ export function OrdersPage() {
     // so a supplier or requisition created elsewhere shows up without a reload.
     const [r, s, req] = await Promise.all([
       api<PO[]>(`/api/v1/purchase-orders?limit=15&cursor=${encodeURIComponent(cur)}`),
-      api<Supplier[]>("/api/v1/suppliers?limit=100&sort=name&order=asc"),
+      fetchAll<Supplier>("/api/v1/suppliers?sort=name&order=asc"),
       // Only an approved requisition can answer a PO — see
       // `backend/app/routers/purchase.py::create_po` — so the picker only ever
       // offers ones that will actually convert, instead of a 422 after the fact.
-      api<Requisition[]>("/api/v1/requisitions?status=approved&limit=100"),
+      fetchAll<Requisition>("/api/v1/requisitions?status=approved"),
     ]);
     setRows(r.data || []);
     setMore(!!r.pagination?.hasMore);
     setNextCursor(r.pagination?.nextCursor || "");
     setCursor(cur);
-    setSuppliers(s.data || []);
-    setRequisitions(req.data || []);
+    setSuppliers(s);
+    setRequisitions(req);
   }, []);
 
   const { state, error, reload } = useBoot(() => load(""));
@@ -122,7 +133,7 @@ export function OrdersPage() {
         body: JSON.stringify({
           code: form.code, supplier_id: form.supplierId, currency: form.currency,
           requisition_id: form.requisitionId,
-          lines: [{ description: form.description, quantity: Number(form.quantity), unit_price_minor: Math.round(Number(form.unitPrice) * 100) }],
+          lines: [{ description: form.description, quantity: Number(form.quantity), unit_price_minor: toMinor(form.unitPrice, form.currency) }],
         }),
       });
       setNote(
@@ -131,6 +142,7 @@ export function OrdersPage() {
           : `PO ${form.code.toUpperCase()} created as draft. It now needs approval.`,
       );
       setForm({ ...form, code: "", requisitionId: "", description: "", quantity: "1", unitPrice: "" });
+      setStack([]);
       await load("");
     });
   }
@@ -146,7 +158,10 @@ export function OrdersPage() {
     await act(`open-${po.id}`, async () => {
       const d = await api<PODetail>(`/api/v1/purchase-orders/${po.id}`);
       setDetail(d.data);
-      setInvoice({ code: `INV-${po.code}`, quantity: String(d.data?.lines?.[0]?.quantity ?? 1), unitPrice: String((d.data?.lines?.[0]?.unitPriceMinor ?? 0) / 100) });
+      setInvoice({
+        code: `INV-${po.code}`,
+        lines: Object.fromEntries((d.data?.lines ?? []).map((l) => [l.id, { quantity: String(l.quantity), unitPrice: String(fromMinor(l.unitPriceMinor, d.data?.currency)) }])),
+      });
       if (focus) setScrollTo(po.id);
     });
   }
@@ -181,7 +196,10 @@ export function OrdersPage() {
         method: "POST", idemKey: newIdemKey(),
         body: JSON.stringify({
           code: invoice.code, currency: detail.currency,
-          lines: detail.lines.map((l) => ({ po_line_id: l.id, quantity: Number(invoice.quantity), unit_price_minor: Math.round(Number(invoice.unitPrice) * 100) })),
+          lines: detail.lines.map((l) => {
+            const v = invoice.lines[l.id];
+            return { po_line_id: l.id, quantity: Number(v?.quantity), unit_price_minor: toMinor(v?.unitPrice || 0, detail.currency) };
+          }),
         }),
       });
       setNote(`${detail.code}: invoice ${invoice.code} recorded, pending 3-way match.`);
@@ -292,7 +310,7 @@ export function OrdersPage() {
         </div>
       </div>
 
-      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
+      <LiveRegion>{shownErr ? <ErrorBox message={shownErr} onRetry={() => void reload()} /> : null}{note ? <div className="banner" role="status">{note}</div> : null}</LiveRegion>
 
       <details className="panel">
         <summary>New purchase order</summary>
@@ -353,11 +371,18 @@ export function OrdersPage() {
           ) : null}
 
           {detail.status === "received" ? (
-            <div className="toolbar" style={{ marginTop: 12 }}>
+            <div className="toolbar" style={{ marginTop: 12, flexWrap: "wrap" }}>
               <label>Invoice code<input aria-label="Invoice code" value={invoice.code} onChange={(e) => setInvoice({ ...invoice, code: e.target.value })} /></label>
-              <label>Qty<input aria-label="Invoice quantity" inputMode="numeric" size={5} value={invoice.quantity} onChange={(e) => setInvoice({ ...invoice, quantity: e.target.value })} /></label>
-              <label>Unit price<input aria-label="Invoice unit price" inputMode="decimal" size={8} value={invoice.unitPrice} onChange={(e) => setInvoice({ ...invoice, unitPrice: e.target.value })} /></label>
-              <button onClick={createInvoice} disabled={busy !== "" || invoice.code.length < 2 || !invoice.quantity || !invoice.unitPrice}>
+              {detail.lines.map((l) => (
+                <span key={l.id} style={{ display: "inline-flex", gap: 8, alignItems: "flex-end" }}>
+                  <label>Line {l.lineNo} qty<input aria-label={`Invoice quantity line ${l.lineNo}`} inputMode="numeric" size={5} value={invoice.lines[l.id]?.quantity ?? ""} onChange={(e) => setInvoice({ ...invoice, lines: { ...invoice.lines, [l.id]: { quantity: e.target.value, unitPrice: invoice.lines[l.id]?.unitPrice ?? "" } } })} /></label>
+                  <label>unit price<input aria-label={`Invoice unit price line ${l.lineNo}`} inputMode="decimal" size={8} value={invoice.lines[l.id]?.unitPrice ?? ""} onChange={(e) => setInvoice({ ...invoice, lines: { ...invoice.lines, [l.id]: { quantity: invoice.lines[l.id]?.quantity ?? "", unitPrice: e.target.value } } })} /></label>
+                </span>
+              ))}
+              <button onClick={createInvoice} disabled={busy !== "" || invoice.code.length < 2 || !detail.lines.every((l) => {
+                const v = invoice.lines[l.id];
+                return !!v && Number(v.quantity) > 0 && v.unitPrice !== "" && Number(v.unitPrice) >= 0;
+              })}>
                 {busy === "invoice" ? "Recording…" : "Record invoice"}
               </button>
             </div>
