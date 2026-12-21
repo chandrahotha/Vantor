@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import ThemeInit from "../components/ThemeInit";
@@ -157,7 +158,14 @@ const JSON_LD = {
 // now starts from the right value instead of correcting it a frame late.
 const THEME_INIT_SCRIPT = `(function(){try{var k="vantor.theme",s=localStorage.getItem(k),d=document.documentElement;d.dataset.theme=s==="light"||s==="dark"?s:(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");}catch(e){}})();`;
 
-export default function Root({ children }: { children: React.ReactNode }) {
+export default async function Root({ children }: { children: React.ReactNode }) {
+  // The CSP is nonce-based (see `proxy.ts`), so an inline script only runs if it
+  // carries the request's nonce. Next applies the nonce to the scripts it emits
+  // itself; this hand-written theme-init script is ours, so it has to be given
+  // the nonce explicitly or the strict policy blocks it and the theme flashes
+  // light on every load. `headers()` is what makes this layout dynamic, which is
+  // the documented requirement for nonces.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     // `data-palette` is server-rendered as the default so the token layer is
     // active on the very first paint. Without it the app would paint with the
@@ -165,7 +173,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
     // choice — a visible flash for every user who chose a non-default palette.
     <html lang="en" data-palette="cobalt" className={`${inter.variable} ${jetbrains.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
         <NextTopLoader color="var(--primary)" showSpinner={false} />
