@@ -37,7 +37,7 @@ ISS = "https://issuer.test/realms/vantor"
 AUD = "vantor-web"
 
 
-def _h(pem: bytes, tenant: str, roles=("Buyer", "Procurement Manager", "Admin")) -> dict:
+def _h(pem: bytes, tenant: str, roles=("Buyer", "Procurement Manager", "Super Admin")) -> dict:
     now = datetime.now(timezone.utc)
     tok = jwt.encode({"iss": ISS, "aud": AUD, "sub": "u1", "tenant_id": tenant,
                       "realm_access": {"roles": list(roles)}, "exp": now + timedelta(minutes=5), "iat": now},

@@ -208,14 +208,7 @@
         "tenant_id": [
           "vantor-corp"
         ]
-      },
-      "credentials": [
-        {
-          "type": "password",
-          "value": "admin",
-          "temporary": false
-        }
-      ]
+      }
     }
   ]
 }

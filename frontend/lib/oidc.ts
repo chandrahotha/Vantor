@@ -32,6 +32,7 @@ export const OIDC_CALLBACK_PATH = "/auth/callback";
 const VERIFIER_KEY = "vantor.oidc.verifier";
 const STATE_KEY = "vantor.oidc.state";
 const RETURN_KEY = "vantor.oidc.return";
+const NONCE_KEY = "vantor.oidc.nonce";
 /** Keycloak's own session-staleness parameter; keeps the flow usable when the
  *  operator is mid-way through switching identity. */
 const MAX_AGE_S = 3600;
@@ -90,7 +91,7 @@ export function callbackUrl(): string {
  *  `pkce.code.challenge.method` demands, and `state` is the CSRF check. */
 export function buildAuthorizeUrl(
   provider: NonNullable<AuthConfig["oidcProvider"]>,
-  opts: { verifier: string; state: string; redirectUri: string; scope?: string },
+  opts: { verifier: string; state: string; redirectUri: string; scope?: string; nonce?: string },
 ): Promise<string> {
   return sha256Base64Url(opts.verifier).then((challenge) => {
     const params = new URLSearchParams({
@@ -103,6 +104,7 @@ export function buildAuthorizeUrl(
       code_challenge_method: "S256",
       max_age: String(MAX_AGE_S),
     });
+    if (opts.nonce) params.set("nonce", opts.nonce);
     return `${provider.authorizationEndpoint}?${params.toString()}`;
   });
 }
@@ -131,13 +133,15 @@ export async function startOidcSignIn(
 
   const verifier = randomUrlSafe(32);
   const state = randomUrlSafe(16);
+  const nonce = randomUrlSafe(32);
 
   sessionStorage.setItem(VERIFIER_KEY, verifier);
   sessionStorage.setItem(STATE_KEY, state);
   sessionStorage.setItem(RETURN_KEY, redirectTo);
+  sessionStorage.setItem(NONCE_KEY, nonce);
 
   const url = await buildAuthorizeUrl(provider, {
-    verifier, state, redirectUri: callbackUrl(), scope: provider.scope,
+    verifier, state, redirectUri: callbackUrl(), scope: provider.scope, nonce,
   });
   // A full-window navigation, not a router push: the destination is the identity
   // provider's origin, which is outside this app, and the absolute-URL check
@@ -182,6 +186,7 @@ export async function completeOidcSignIn(
   const error = params.get("error");
   const verifier = takeStored(VERIFIER_KEY);
   const expectedState = takeStored(STATE_KEY);
+  const expectedNonce = takeStored(NONCE_KEY);
 
   if (error) {
     throw new Error(`The identity provider refused the sign-in: ${error} ${params.get("error_description") ?? ""}`.trim());
@@ -229,6 +234,25 @@ export async function completeOidcSignIn(
   }
   if (!body?.access_token) throw new Error("The identity provider returned no access token.");
 
+  // The API verifies the access token on every request; the ID token is the
+  // browser's proof that *this* tab's request produced the response. Without
+  // these checks a token swapped into the callback would still populate the
+  // shell's displayed tenant and roles.
+  if (body.id_token) {
+    const idClaims = decodeClaims(body.id_token as string);
+    if (expectedNonce && idClaims.nonce !== expectedNonce) {
+      throw new Error("Sign-in was rejected: the identity provider's ID token does not match this browser's sign-in request.");
+    }
+    if (idClaims.iss && idClaims.iss !== provider.issuer) {
+      throw new Error("Sign-in was rejected: the identity provider's ID token was issued by a different issuer.");
+    }
+    const aud = idClaims.aud;
+    const audOk = Array.isArray(aud) ? aud.includes(provider.clientId) : aud === provider.clientId;
+    if (!audOk && idClaims.azp !== provider.clientId) {
+      throw new Error("Sign-in was rejected: the identity provider's ID token was issued for a different client.");
+    }
+  }
+
   const claims = decodeClaims(body.access_token as string);
   return {
     accessToken: body.access_token,
@@ -271,8 +295,18 @@ export async function refreshOidc(
   };
 }
 
+/** Only a same-site absolute path is a valid return target.
+ *
+ *  `startsWith("/")` alone accepts `//evil.example` and `/\\evil.example`,
+ *  which the browser treats as another origin when handed to
+ *  `window.location.replace`. The value is ours today, but it is persisted
+ *  input on the way back in, so it is validated where it is consumed. */
+export function safeReturnPath(target: string): string {
+  return /^\/(?!\/)/.test(target) && !target.includes("\\") ? target : "/";
+}
+
 export function oidcReturnPath(): string {
-  return takeStored(RETURN_KEY) || "/";
+  return safeReturnPath(takeStored(RETURN_KEY) || "/");
 }
 
 /** Turn IdP claims into the session shape the app already uses.

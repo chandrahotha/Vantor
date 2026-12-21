@@ -27,6 +27,9 @@ from ..services.refs import require_no_cycle, require_ref
 
 router = APIRouter(tags=["catalog"])
 WRITE_ROLES = {"Super Admin", "Organization Admin", "Procurement Admin", "Procurement Manager", "Buyer", "Category Manager", "Finance Reviewer"}
+# A budget ceiling is the control that constrains spending, so the roles whose
+# spending it constrains must not be able to raise it themselves.
+BUDGET_ROLES = {"Super Admin", "Organization Admin", "Procurement Admin", "Finance Reviewer"}
 
 
 def db_for_actor(actor: Actor = Depends(get_actor)) -> Generator[Session, None, None]:
@@ -197,7 +200,8 @@ def create_item(payload: ItemIn, request: Request, actor: Actor = Depends(get_ac
 
 @router.post("/budgets", status_code=201)
 def set_budget(payload: BudgetIn, request: Request, actor: Actor = Depends(get_actor), db: Session = Depends(db_for_actor)) -> dict:
-    _write(actor)
+    if not set(actor.roles or ()) & BUDGET_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient role to set a budget ceiling")
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", payload.period):
         raise HTTPException(status_code=422, detail="period must be YYYY-MM")
     # "" is a legitimate tenant-wide budget; a non-empty id must be real.

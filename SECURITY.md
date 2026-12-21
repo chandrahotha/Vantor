@@ -110,23 +110,29 @@ never governing the application UI. Both hosts therefore set their own:
 
 | Host | Where | Notes |
 |---|---|---|
-| API | `backend/app/core/secheaders.py` | No `unsafe-inline` for scripts. |
-| Web app | `frontend/next.config.mjs` | Static headers, so correct on the first response. |
+| API | `backend/app/core/secheaders.py` | No `unsafe-inline` for scripts; per-response nonce. |
+| Web app | `frontend/proxy.ts` (per-request CSP) + `frontend/next.config.mjs` (static headers) | No `unsafe-inline` for scripts; per-request nonce. |
 
-The app's `script-src` needs `'unsafe-inline'` because Next injects its own
-bootstrap script into the document; a nonce cannot reach a build-time stylesheet
-or script. That is stated in the config rather than hidden, and it is the one
-directive weaker than the API's. Everything else is held tight: `default-src
-'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
-`frame-ancestors 'none'`, plus `X-Frame-Options: DENY`, `Referrer-Policy:
-no-referrer` and a restrictive `Permissions-Policy`.
+Both hosts now hold `script-src` to a **nonce** with no `'unsafe-inline'`. The
+app's policy is built in `frontend/proxy.ts` - the Next 16 name for the
+middleware convention - because a nonce has to be minted per request and a
+static header cannot carry one. `proxy.ts` generates a fresh nonce for every
+page request and puts it on the request's `Content-Security-Policy` header,
+which Next reads and applies to every script it emits; the hand-written
+theme-init script in `app/layout.tsx` reads the same nonce from `x-nonce`.
+Pages therefore render dynamically, which is the documented requirement for
+nonces. Everything else is held tight: `default-src 'self'`, `object-src
+'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`,
+`frame-src 'none'`, plus `X-Frame-Options: DENY`, `Referrer-Policy:
+no-referrer`, a restrictive `Permissions-Policy` and `X-Powered-By` turned off.
 
 Allowed origins in the app's policy are **derived** from `NEXT_PUBLIC_API_URL` and
-`NEXT_PUBLIC_KEYCLOAK_URL`, not hardcoded - a pinned `localhost:8000` would have
+`OIDC_PUBLIC_ISSUER`, not hardcoded - a pinned `localhost:8000` would have
 blocked the API call in every other deployment while looking correct in the source.
 HSTS and `upgrade-insecure-requests` are emitted only when the app is actually
 served over https, so the configuration does not claim a protection it is not
-providing. `frontend/next.config.test.ts` asserts all of this.
+providing. `frontend/next.config.test.ts` asserts all of this, including that
+`script-src` carries no `'unsafe-inline'` and that the nonce is fresh per request.
 
 ## Machine identities
 

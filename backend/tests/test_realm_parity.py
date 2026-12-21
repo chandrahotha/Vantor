@@ -165,11 +165,10 @@ def test_realm_contains_no_client_secret(realm):
             if client.get(field):
                 offenders.append(f"{client.get('clientId')}.{field}={client[field]!r}")
     for user in realm.get("users", []):
-        for cred in user.get("credentials", []):
-            # A password in the template is acceptable only for the single
-            # documented bootstrap account, and only because it is local-only.
-            if user.get("username") != "admin":
-                offenders.append(f"user {user.get('username')} has a credential")
+        for _cred in user.get("credentials", []):
+            # No exception, not even the bootstrap account: it shipped
+            # admin/admin and provision.py re-asserted it on every start.
+            offenders.append(f"user {user.get('username')} has a credential")
     assert not offenders, f"secrets must not live in the committed realm: {offenders}"
 
 

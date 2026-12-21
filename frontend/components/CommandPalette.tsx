@@ -12,6 +12,7 @@ const PAGES: Hit[] = [
   { kind: "Go", id: "nav-rfq", label: "Go to RFQs", hint: "Create, quotes, compare, award", href: "/rfqs" },
   { kind: "Go", id: "nav-con", label: "Go to Contracts", hint: "Repository and expiry", href: "/contracts" },
   { kind: "Go", id: "nav-po", label: "Go to Purchase orders", hint: "Approve, send, receive, invoice", href: "/orders" },
+  { kind: "Go", id: "nav-appr", label: "Go to Approvals", hint: "Queue waiting on your decision", href: "/approvals" },
   { kind: "Go", id: "nav-spend", label: "Go to Spend", hint: "Cube, leakage, should-cost", href: "/spend" },
   { kind: "Go", id: "nav-doc", label: "Go to Documents", hint: "Upload, extract, search", href: "/documents" },
   { kind: "Go", id: "nav-gov", label: "Go to Governance", hint: "Audit chain, catalog, budgets", href: "/governance" },

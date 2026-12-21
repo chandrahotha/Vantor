@@ -9,6 +9,23 @@ All notable changes tracked here. Statuses: `PLANNED / IN DEVELOPMENT / IMPLEMEN
 
 ### Security
 
+- **The web app's CSP no longer permits inline script.** `frontend/next.config.mjs`
+  shipped `script-src 'self' 'unsafe-inline'` on every page a user loads — the
+  exact directive the API's own test (`test_security_headers.py`) calls
+  "decorative". The policy now lives in `frontend/proxy.ts` (the Next 16 name for
+  the middleware convention), which mints a fresh nonce per request and sets it on
+  the request's `Content-Security-Policy` header; Next applies it to every script
+  it emits, and the hand-written theme-init script in `app/layout.tsx` reads the
+  same nonce from `x-nonce`. `script-src` is now `'self' 'nonce-…' 'strict-dynamic'`
+  with no `'unsafe-inline'`. Pages render dynamically, which is the documented
+  requirement for nonces. `next.config.test.ts` now drives `proxy.ts` and pins the
+  no-`unsafe-inline` rule plus a fresh nonce per request.
+- **`X-Powered-By` turned off** (`poweredByHeader: false`) — it advertised the
+  framework to any scanner for no benefit.
+- **`.env.example` now documents every setting `config.py` reads.** Fourteen were
+  read but undocumented: the local passwordless-auth block (`LOCAL_*`),
+  `STORAGE_DRIVER`, `S3_PREFIX`, the archive-bomb limits (`MAX_ARCHIVE_*`,
+  `MAX_ENTRY_BYTES`, `MAX_COMPRESSION_RATIO`) and the AI/upload rate limits.
 - **All 18 open Dependabot security alerts closed in one consolidated refresh.**
   | Package | Alerts | From | To |
   |---|---|---|---|

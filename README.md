@@ -1,7 +1,7 @@
 # VANTOR — Intelligent Procurement Operating System
 
 [![CI: on push and PR](https://img.shields.io/badge/CI-push%20%2B%20PR-brightgreen.svg)](.github/workflows/ci.yml)
-[![Tests: 412 backend + 171 frontend](https://img.shields.io/badge/tests-412%20backend%20%2B%20171%20frontend-brightgreen.svg)](backend/tests/)
+[![Tests: 412 backend + 175 frontend](https://img.shields.io/badge/tests-412%20backend%20%2B%20175%20frontend-brightgreen.svg)](backend/tests/)
 [![API: 98 operations](https://img.shields.io/badge/API-98%20operations-blue.svg)](api/openapi.json)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Backend: FastAPI](https://img.shields.io/badge/backend-FastAPI-009688.svg)](backend/)
@@ -52,7 +52,7 @@ topology, one permission model, no distributed-system tax.
 
 | Component | Stack | Role |
 |---|---|---|
-| **API** | Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | `/api/v1` — 98 API operations across 84 paths |
+| **API** | Python 3.15, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | `/api/v1` — 98 API operations across 84 paths |
 | **Database** | PostgreSQL + pgvector | Primary store, row-level security, vector index |
 | **Web app** | Node 22, Next.js 16 (App Router), React 19, TypeScript 6 | 15 page routes |
 | **Worker** | Python, RQ, Redis | Scheduled jobs: expiry roll, spend snapshots, webhook drain |
@@ -157,7 +157,7 @@ python -m pytest worker/tests -q
 cd frontend && npm run typecheck && npm run lint && npm test && npm run build
 ```
 
-Current state: **412 pytest collected** on the backend, **171 vitest green**
+Current state: **412 pytest collected** on the backend, **175 vitest green**
 across 14 suites in the web app, and 38 worker tests collected. The gates also
 cover lint, type checking, dependency audits, an OpenAPI drift check, a
 migration-chain check and a secret scan.

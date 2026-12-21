@@ -218,6 +218,10 @@ services:
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-vantor}
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      # First-use password for the realm's bootstrap human. Temporary: Keycloak
+      # forces a change at the first sign-in. The realm template carries none,
+      # so a published Super Admin credential cannot come back with a commit.
+      BOOTSTRAP_USER_PASSWORD: ${BOOTSTRAP_USER_PASSWORD:?set BOOTSTRAP_USER_PASSWORD in .env}
       SERVICE_CLIENT_ID: ${SERVICE_CLIENT_ID:-vantor-service}
       SERVICE_TENANT: ${SERVICE_TENANT:-vantor-corp}
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET:?set SERVICE_CLIENT_SECRET in .env}
@@ -284,7 +288,14 @@ services:
       # network `keycloak` *is* the name; outside it, it is not. Stating it per
       # service is what lets the same file serve both without the run mode
       # changing a single value by accident.
-      OIDC_ISSUER: http://keycloak:8080/realms/vantor
+      # The expected `iss` claim. Keycloak derives it from KC_HOSTNAME, which
+      # is pinned to the browser-facing URL below, so the token says
+      # `localhost` even when the API is reached over the compose network;
+      # jwt.decode compares it byte-for-byte. The JWKS is fetched from the
+      # in-network address instead, because `localhost` inside this container
+      # is the API itself, not Keycloak.
+      OIDC_ISSUER: http://localhost:8080/realms/vantor
+      OIDC_JWKS_URL: http://keycloak:8080/realms/vantor/protocol/openid-connect/certs
       # ...but the browser cannot resolve `keycloak`. This is the address the
       # sign-in redirect and the token exchange use; Keycloak is published on
       # the host's loopback port, so localhost is the public name here.
@@ -323,6 +334,11 @@ services:
         # single-container image at Dockerfile:29-39.
         NEXT_PUBLIC_API_URL: ""
         INTERNAL_API_URL: http://backend:8000
+        # next.config.mjs reads these at build time (CSP connect-src and the
+        # HSTS/canonical URL decision). Runtime-only values never reach the
+        # built server.
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:-http://localhost:8080/realms/vantor}
     <<: *hardened
     env_file: .env
     environment:
@@ -351,6 +367,10 @@ services:
       SERVICE_CLIENT_ID: ${SERVICE_CLIENT_ID:-vantor-service}
       SERVICE_TENANT: ${SERVICE_TENANT:-vantor-corp}
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET:?set SERVICE_CLIENT_SECRET in .env}
+      # In-network addresses: `localhost` inside this container is the
+      # container itself, not the API or Keycloak.
+      API_URL: http://backend:8000
+      OIDC_ISSUER: http://keycloak:8080/realms/vantor
     depends_on:
       redis:
         condition: service_healthy
@@ -377,6 +397,9 @@ services:
       SERVICE_CLIENT_ID: ${SERVICE_CLIENT_ID:-vantor-service}
       SERVICE_TENANT: ${SERVICE_TENANT:-vantor-corp}
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET:?set SERVICE_CLIENT_SECRET in .env}
+      # Same in-network reasoning as the worker.
+      API_URL: http://backend:8000
+      OIDC_ISSUER: http://keycloak:8080/realms/vantor
     command: ["python", "beat.py"]
     depends_on:
       redis:

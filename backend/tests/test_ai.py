@@ -401,7 +401,7 @@ def test_complete_grounded_with_evidence(client):
     assert r.status_code == 200
     data = r.json()["data"]
     assert data["evidence"] and data["evidence"][0]["type"] == "supplier"
-    feed = c.get("/api/v1/audit-events?action=AI_TOOL_EXECUTED", headers=h).json()["data"]
+    feed = c.get("/api/v1/audit-events?action=AI_TOOL_EXECUTED", headers=_h(pem, "ta", ("Auditor",))).json()["data"]
     assert any(e["action"] == "AI_TOOL_EXECUTED" and e["source"] == "copilot" for e in feed)
 
 

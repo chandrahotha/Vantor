@@ -79,7 +79,7 @@ def test_create_list_paginate_and_audit(app_client):
     r2 = client.get(f"/api/v1/suppliers?limit=2&cursor={cur}", headers=h)
     assert len(r2.json()["data"]) == 1
     # audit trail written server-side
-    r3 = client.get("/api/v1/audit-events?action=SUPPLIER_CREATED", headers=h)
+    r3 = client.get("/api/v1/audit-events?action=SUPPLIER_CREATED", headers=_auth(priv, "acme", ("Auditor",)))
     assert r3.status_code == 200
     assert len(r3.json()["data"]) == 3
 
