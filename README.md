@@ -52,7 +52,7 @@ topology, one permission model, no distributed-system tax.
 
 | Component | Stack | Role |
 |---|---|---|
-| **API** | Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | `/api/v1` — 98 API operations across 84 paths |
+| **API** | Python 3.15, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | `/api/v1` — 98 API operations across 84 paths |
 | **Database** | PostgreSQL + pgvector | Primary store, row-level security, vector index |
 | **Web app** | Node 22, Next.js 16 (App Router), React 19, TypeScript 6 | 15 page routes |
 | **Worker** | Python, RQ, Redis | Scheduled jobs: expiry roll, spend snapshots, webhook drain |
